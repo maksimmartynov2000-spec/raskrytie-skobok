@@ -82,9 +82,11 @@ function updBar(on) {
 }
 
 // ---------- заставка ----------
-// Показывается при каждом запуске (она есть в разметке, ещё до скрипта). Держится не меньше 6 секунд от начала загрузки
+// Показывается при каждом запуске (она есть в разметке, ещё до скрипта). Держится не меньше 10 секунд от начала загрузки
 // страницы и до тех пор, пока не загрузилось всё: шрифты, значки, первый экран. Потом плавно исчезает.
-const SPLASH_MS = 6000;
+const SPLASH_MS = 10000;
+// Сцены расписаны в секундах для 6-секундной заставки; при 10 секундах всё идёт медленнее в том же порядке (TS = 10/6).
+const SPLASH_TS = SPLASH_MS / 6000;
 
 // Сцены заставки: при каждом запуске — одна из шести, случайная, но не та же, что в прошлый раз (номер — в alg:splash).
 // Сцена — три строки решения, как в тетради, и стрелки, которые «рисует рука». Умножение — крестиком ×.
@@ -144,6 +146,7 @@ function splashRun() {
     if (/op/.test(a.k) && !/mul/.test(a.k) || /op/.test(b.k) && !/mul/.test(b.k)) return 12;
     if (/mul/.test(a.k) || /mul/.test(b.k)) return 4;
     if (b.k === 'sq') return 1;
+    if (a.k === 'par' && b.k === 'v' || a.k === 'v' && b.k === 'par') return 4;
     if (a.k === 'par' || b.k === 'par') return 2;
     return 2;
   };
@@ -160,7 +163,7 @@ function splashRun() {
       if (i) x += gap(r.toks[i - 1], o);
       o.x = x; o.c2 = x + o.w / 2;
       o.el.setAttribute('x', x.toFixed(1));
-      o.el.setAttribute('y', r.y - (o.k.startsWith('op') ? 3 : o.k === 'sq' ? 21 : 0));
+      o.el.setAttribute('y', r.y - (o.k.startsWith('op') ? 3 : o.k === 'sq' ? 24 : 0));
       x += o.w;
     });
   };
@@ -171,7 +174,7 @@ function splashRun() {
   place(rows[0], x0 + eqw); place(rows[1], x0); place(rows[2], x0);
   if (wmax > 310) g.setAttribute('transform', `translate(170 160) scale(${(310 / wmax).toFixed(3)}) translate(-170 -160)`);
   // стрелки: плавная кривая и наконечник по касательной в конце
-  const pt = ([ri, ti, side]) => { const o = rows[ri].toks[ti]; return { x: o.c2 + (o.k === 'v' ? 2 : 0), y: side === 't' ? rows[ri].y - (o.k === 'sq' ? 52 : 44) : rows[ri].y + 10, side }; };
+  const pt = ([ri, ti, side]) => { const o = rows[ri].toks[ti]; return { x: o.c2 + (o.k === 'v' ? 2 : 0), y: side === 't' ? rows[ri].y - (o.k === 'sq' ? 55 : 44) : rows[ri].y + 10, side }; };
   const arrows = sc.arrows.map(([a, b, h, cls, at, dur]) => {
     const p = pt(a), q = pt(b);
     const dy1 = p.side === 't' ? -h : h, dy2 = q.side === 't' ? -h : h;
@@ -184,13 +187,17 @@ function splashRun() {
   });
   const title = document.getElementById('spTitle'), sub = document.getElementById('spSub');
   if (reduce || typeof svg.animate !== 'function') return;
+  const T = (sec) => sec * SPLASH_TS * 1000;
   const fade = (els, at, dy) => els.forEach((el, k) => el.animate([{ opacity: 0, transform: `translateY(${dy === undefined ? 8 : dy}px)` }, { opacity: 1, transform: 'none' }],
-    { duration: 450, delay: (at + k * 0.07) * 1000, easing: 'ease-out', fill: 'both' }));
+    { duration: 600, delay: T(at + k * 0.07), easing: 'ease-out', fill: 'both' }));
   for (const a of arrows) {
     const L = a.line.getTotalLength(), H = a.head.getTotalLength();
-    a.line.style.strokeDasharray = L + ' ' + L; a.head.style.strokeDasharray = H + ' ' + H;
-    a.line.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], { duration: a.dur * 1000, delay: a.at * 1000, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' });
-    a.head.animate([{ strokeDashoffset: H }, { strokeDashoffset: 0 }], { duration: 220, delay: (a.at + a.dur) * 1000, easing: 'ease-out', fill: 'both' });
+    // промежуток длиннее линии: иначе следующий штрих нулевой длины с круглым концом виден точкой в конце стрелки (Safari)
+    a.line.style.strokeDasharray = L + ' ' + (L + 20); a.head.style.strokeDasharray = H + ' ' + (H + 20);
+    // и до своего начала стрелка совсем скрыта
+    a.line.style.opacity = a.head.style.opacity = '0';
+    a.line.animate([{ strokeDashoffset: L, opacity: 1 }, { strokeDashoffset: 0, opacity: 1 }], { duration: T(a.dur), delay: T(a.at), easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'forwards' });
+    a.head.animate([{ strokeDashoffset: H, opacity: 1 }, { strokeDashoffset: 0, opacity: 1 }], { duration: 300, delay: T(a.at + a.dur), easing: 'ease-out', fill: 'forwards' });
   }
   for (const [ri, i, j, at] of sc.steps) fade(rows[ri].toks.slice(i, j + 1).map((o) => o.el), at, ri ? 8 : 6);
   fade([title], 4.9); fade([sub], 5.2);
