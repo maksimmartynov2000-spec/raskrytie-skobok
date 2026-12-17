@@ -227,6 +227,27 @@ async function layoutOk(page, label, w) {
     await ctx.close();
   }
 
+  // ---------- сцены заставки: все шесть рисуются, при новом запуске — другая ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+    for (let k = 1; k <= 6; k++) {
+      await page.goto(url + '?scene=' + k);
+      await page.waitForTimeout(400);
+      const r = await page.evaluate(() => { const s = document.getElementById('spEx'); const b = s.getBoundingClientRect(); const g = s.querySelector('g').getBoundingClientRect();
+        return { name: s.dataset.scene, texts: s.querySelectorAll('text').length, paths: s.querySelectorAll('path').length, inside: g.left >= b.left - 2 && g.right <= b.right + 2 }; });
+      ok(r.texts >= 10 && r.paths >= 4, `сцена ${k} (${r.name}): знаки и стрелки на месте`);
+      ok(r.inside, `сцена ${k}: пример помещается по ширине`);
+      await page.screenshot({ path: path.join(WORK, `splash-scene${k}.png`) });
+    }
+    const seen = [];
+    for (let k = 0; k < 6; k++) { await page.goto(url); await page.waitForTimeout(150); seen.push(await page.evaluate(() => document.getElementById('spEx').dataset.scene)); }
+    ok(seen.every((x, i) => !i || x !== seen[i - 1]), `при новом запуске — другая сцена (${seen.join(', ')})`);
+    ok(errs.length === 0, 'сцены без ошибок JS ' + errs.join('; '));
+    await ctx.close();
+  }
+
   // ---------- заставка при «уменьшении движения»: без анимации ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, reducedMotion: 'reduce' });

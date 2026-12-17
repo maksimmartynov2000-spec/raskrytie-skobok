@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-17·a522c288">
+<meta name="app-build" content="2026-12-17·f72d3f90">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
@@ -247,6 +247,8 @@ textarea.text{min-height:120px;font-size:16px;resize:vertical;font-family:ui-mon
 .sp-ex text.v{font-family:"Times New Roman",Times,serif;font-style:italic;font-weight:400;font-size:56px}
 .sp-ex text.op{font-family:var(--f-body);font-weight:400;font-size:44px}
 .sp-ex text.par{font-weight:400}
+.sp-ex text.mul{font-size:38px}
+.sp-ex text.sq{font-size:31px}
 .sp-ex .c1{fill:var(--sp-a1)} .sp-ex .c2{fill:var(--sp-a2)}
 .sp-ex path{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .sp-ex path.c1{stroke:var(--sp-a1);fill:none} .sp-ex path.c2{stroke:var(--sp-a2);fill:none}
@@ -529,7 +531,7 @@ function rn(node) {
         if (r.kind === 'sum' || (i > 0 && r.neg)) body = '(' + (r.neg ? MINUS : '') + r.h + ')';
         else { body = r.h; if (i === 0 && r.neg) neg = true; }
         // точка нужна, если следующий множитель начинается с цифры: 2·37·63, 2·37²
-        if (i > 0 && body === r.h && (r.num || (r.kind === 'pow' && rn(x.b).num))) h += '·';
+        if (i > 0 && body === r.h && (r.num || (r.kind === 'pow' && rn(x.b).num))) h += '×'; // умножение — крестиком (решение владельца)
         h += body;
       });
       return { neg, h, kind: 'prod' };
@@ -1722,66 +1724,113 @@ function updBar(on) {
 // страницы и до тех пор, пока не загрузилось всё: шрифты, значки, первый экран. Потом плавно исчезает.
 const SPLASH_MS = 6000;
 
-// Пример на заставке: раскладка по настоящим ширинам знаков и анимация по шагам (Web Animations).
-// Шаги (секунды от старта): пример 0–0.6 → стрелка к x 0.9–1.9 → «= 3·x» 2.0 → стрелка к 4 2.5–3.5 → «+ 3·4» 3.6 →
-// итог «= 3x + 12» 4.2–4.6 → название 4.9, подпись 5.2. При «уменьшении движения» — сразу последний кадр.
+// Сцены заставки: при каждом запуске — одна из шести, случайная, но не та же, что в прошлый раз (номер — в alg:splash).
+// Сцена — три строки решения, как в тетради, и стрелки, которые «рисует рука». Умножение — крестиком ×.
+// Строка — знаки через пробел; у знака может быть приписка через «/»: c1 — янтарный, c2 — синий (цвет стрелки, откуда он взялся).
+// Стрелка: [откуда, куда, высота изгиба, цвет, начало (с), длительность (с)]; точка — [строка, номер знака, 't' сверху | 'b' снизу].
+// steps — когда появляются знаки: [строка, с какого знака, по какой, время (с)]. Название и подпись — всегда в 4,9 и 5,2 с.
+const SCENES = [
+  { name: 'expand', // 3(x + 4) = 3×x + 3×4 = 3x + 12
+    rows: ['3 ( x + 4 )', '= 3/c1 ×/c1 x/c1 + 3/c2 ×/c2 4/c2', '= 3/c1 x/c1 + 12/c2'],
+    arrows: [[[0, 0, 't'], [0, 2, 't'], 40, 'c1', 0.9, 1.0], [[0, 0, 't'], [0, 4, 't'], 70, 'c2', 2.5, 1.0]],
+    steps: [[0, 0, 5, 0], [1, 0, 3, 2.0], [1, 4, 7, 3.6], [2, 0, 4, 4.2]] },
+  { name: 'factor', // 6x + 9 = 3×2x + 3×3 = 3(2x + 3): общий множитель 3 из обоих членов уходит за скобку
+    rows: ['6 x + 9', '= 3/c1 × 2 x + 3/c2 × 3', '= 3/c1 ( 2 x + 3 )'],
+    arrows: [[[1, 1, 'b'], [2, 1, 't'], 22, 'c1', 3.0, 0.9], [[1, 6, 'b'], [2, 1, 't'], 26, 'c2', 3.3, 1.0]],
+    steps: [[0, 0, 3, 0], [1, 0, 4, 0.9], [1, 5, 8, 1.9], [2, 0, 1, 4.3], [2, 2, 7, 4.6]] },
+  { name: 'like', // 3x + 2 + 5x + 4 = 3x + 5x + 2 + 4 = 8x + 6
+    rows: ['3/c1 x/c1 + 2/c2 + 5/c1 x/c1 + 4/c2', '= 3/c1 x/c1 + 5/c1 x/c1 + 2/c2 + 4/c2', '= 8/c1 x/c1 + 6/c2'],
+    arrows: [[[0, 1, 't'], [0, 6, 't'], 46, 'c1', 0.9, 1.0], [[0, 3, 'b'], [0, 8, 'b'], 26, 'c2', 2.3, 1.0]],
+    steps: [[0, 0, 9, 0], [1, 0, 5, 1.9], [1, 6, 9, 3.3], [2, 0, 2, 4.0], [2, 3, 4, 4.4]] },
+  { name: 'brackets', // (x + 2)(x + 3) = x² + 3x + 2x + 6 = x² + 5x + 6
+    rows: ['( x + 2 ) ( x + 3 )', '= x/c1 ²/c1 + 3/c1 x/c1 + 2/c2 x/c2 + 6/c2', '= x ² + 5 x + 6'],
+    arrows: [[[0, 1, 't'], [0, 6, 't'], 42, 'c1', 0.7, 0.8], [[0, 1, 't'], [0, 8, 't'], 66, 'c1', 1.5, 0.8],
+      [[0, 3, 'b'], [0, 6, 'b'], 18, 'c2', 2.5, 0.8], [[0, 3, 'b'], [0, 8, 'b'], 28, 'c2', 3.2, 0.8]],
+    steps: [[0, 0, 9, 0], [1, 0, 5, 2.3], [1, 6, 11, 4.0], [2, 0, 7, 4.5]] },
+  { name: 'takex', // x² + 5x = x×x + x×5 = x(x + 5)
+    rows: ['x ² + 5 x', '= x/c1 × x + x/c2 × 5', '= x/c1 ( x + 5 )'],
+    arrows: [[[1, 1, 'b'], [2, 1, 't'], 22, 'c1', 3.0, 0.9], [[1, 5, 'b'], [2, 1, 't'], 26, 'c2', 3.3, 1.0]],
+    steps: [[0, 0, 4, 0], [1, 0, 3, 0.9], [1, 4, 7, 1.9], [2, 0, 1, 4.3], [2, 2, 6, 4.6]] },
+  { name: 'minus', // 5x − (x + 2) = 5x − x − 2 = 4x − 2: минус перед скобкой меняет знак у каждого члена
+    rows: ['5 x − ( x + 2 )', '= 5 x −/c1 x/c1 −/c2 2/c2', '= 4 x − 2'],
+    arrows: [[[0, 2, 't'], [0, 4, 't'], 38, 'c1', 0.9, 1.0], [[0, 2, 't'], [0, 6, 't'], 64, 'c2', 2.5, 1.0]],
+    steps: [[0, 0, 7, 0], [1, 0, 2, 0.5], [1, 3, 4, 2.0], [1, 5, 6, 3.6], [2, 0, 4, 4.3]] },
+];
+function splashPick() {
+  const forced = +(new URLSearchParams(location.search).get('scene') || 0); // для проверок: ?scene=1…6
+  if (forced >= 1 && forced <= SCENES.length) return forced - 1;
+  const last = store.get('splash', -1);
+  let i = Math.floor(Math.random() * (SCENES.length - 1));
+  if (i >= last && last >= 0) i++;
+  store.set('splash', i);
+  return i;
+}
+
+// Раскладка по настоящим ширинам знаков и анимация по шагам (Web Animations). При «уменьшении движения» — сразу последний кадр.
 function splashRun() {
   const svg = document.getElementById('spEx');
   if (!svg || svg.childNodes.length) return;
+  const sc = SCENES[splashPick()];
+  svg.dataset.scene = sc.name;
   const NS = 'http://www.w3.org/2000/svg';
   const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
-  // ряд: [текст, класс, зазор слева]; y — базовая линия
-  const row = (items, y) => {
-    const els = items.map(([t, c]) => { const e = mk('text', { class: c || '' }); e.textContent = t; return e; });
-    const ws = els.map((e) => e.getComputedTextLength());
-    let w = 0; items.forEach((it, i) => { w += (i ? it[2] || 0 : 0) + ws[i]; });
-    return { items, els, ws, w, y, pos: [] };
+  const g = document.createElementNS(NS, 'g'); svg.appendChild(g);
+  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); g.appendChild(e); return e; };
+  // степень — обычная 2, поднятая и уменьшенная (знак ² в шрифте слишком мелкий)
+  const kind = (t) => (t === 'x' ? 'v' : /^[+−=]$/.test(t) ? 'op' : t === '×' ? 'op mul' : /^[()]$/.test(t) ? 'par' : t === '²' ? 'sq' : '');
+  const gap = (a, b) => {
+    if (/op/.test(a.k) && !/mul/.test(a.k) || /op/.test(b.k) && !/mul/.test(b.k)) return 12;
+    if (/mul/.test(a.k) || /mul/.test(b.k)) return 4;
+    if (b.k === 'sq') return 1;
+    if (a.k === 'par' || b.k === 'par') return 2;
+    return 2;
   };
+  const YS = [112, 192, 270];
+  const rows = sc.rows.map((src, ri) => {
+    const toks = src.split(' ').map((s) => { const [t, c] = s.split('/'); return { t, k: kind(t), c: c || '' }; });
+    toks.forEach((o) => { o.el = mk('text', { class: (o.k + ' ' + o.c).trim() }); o.el.textContent = o.k === 'sq' ? '2' : o.t; o.w = o.el.getComputedTextLength(); });
+    let w = 0; toks.forEach((o, i) => { w += (i ? gap(toks[i - 1], o) : 0) + o.w; });
+    return { toks, w, y: YS[ri] };
+  });
   const place = (r, x0) => {
     let x = x0;
-    r.els.forEach((e, i) => {
-      if (i) x += r.items[i][2] || 0;
-      e.setAttribute('x', x.toFixed(1));
-      e.setAttribute('y', r.y - (/op/.test(r.items[i][1]) ? 3 : 0));
-      r.pos[i] = { x, c: x + r.ws[i] / 2, r: x + r.ws[i] };
-      x += r.ws[i];
+    r.toks.forEach((o, i) => {
+      if (i) x += gap(r.toks[i - 1], o);
+      o.x = x; o.c2 = x + o.w / 2;
+      o.el.setAttribute('x', x.toFixed(1));
+      o.el.setAttribute('y', r.y - (o.k.startsWith('op') ? 3 : o.k === 'sq' ? 21 : 0));
+      x += o.w;
     });
   };
-  const G = 12; // зазор вокруг «+» и «=»
-  const r1 = row([['3', ''], ['(', 'par', 2], ['x', 'v', 3], ['+', 'op', G], ['4', '', G], [')', 'par', 3]], 112);
-  const r2 = row([['=', 'op'], ['3', 'c1', G], ['·', 'op c1', 1], ['x', 'v c1', 1], ['+', 'op', G], ['3', 'c2', G], ['·', 'op c2', 1], ['4', 'c2', 1]], 192);
-  const r3 = row([['=', 'op'], ['3', 'c1', G], ['x', 'v c1', 2], ['+', 'op', G], ['12', 'c2', G]], 270);
-  const eq = r2.ws[0] + G, wmax = Math.max(r1.w + eq, r2.w, r3.w), x0 = 170 - wmax / 2;
-  place(r1, x0 + eq); place(r2, x0); place(r3, x0);
-  // стрелка из тройки: плавная дуга (кубическая кривая) и наконечник по касательной в конце
-  const arrow = (x2, h, cls) => {
-    const x1 = r1.pos[0].c + 2, y = r1.y - 44, d = x2 - x1;
-    const c1x = x1 + d * 0.12, c2x = x2 - d * 0.12, cy = y - h;
-    const line = mk('path', { class: cls, d: `M${x1} ${y - 2} C${c1x} ${cy} ${c2x} ${cy} ${x2} ${y}` });
-    const ang = Math.atan2(y - cy, x2 - c2x), L = 11, sp = 0.5;
-    const p = (a) => `${(x2 - L * Math.cos(a)).toFixed(1)} ${(y - L * Math.sin(a)).toFixed(1)}`;
-    const head = mk('path', { class: cls, d: `M${p(ang - sp)} L${x2} ${y} L${p(ang + sp)}` });
-    return { line, head };
-  };
-  const a1 = arrow(r1.pos[2].c + 1, 40, 'c1'), a2 = arrow(r1.pos[4].c, 70, 'c2');
+  // первая строка — после колонки «=», как в тетради; все «=» — в одну колонку
+  const eqw = rows[1].toks[0].w + 12;
+  const wmax = Math.max(rows[0].w + eqw, rows[1].w, rows[2].w);
+  const x0 = 170 - wmax / 2;
+  place(rows[0], x0 + eqw); place(rows[1], x0); place(rows[2], x0);
+  if (wmax > 310) g.setAttribute('transform', `translate(170 160) scale(${(310 / wmax).toFixed(3)}) translate(-170 -160)`);
+  // стрелки: плавная кривая и наконечник по касательной в конце
+  const pt = ([ri, ti, side]) => { const o = rows[ri].toks[ti]; return { x: o.c2 + (o.k === 'v' ? 2 : 0), y: side === 't' ? rows[ri].y - (o.k === 'sq' ? 52 : 44) : rows[ri].y + 10, side }; };
+  const arrows = sc.arrows.map(([a, b, h, cls, at, dur]) => {
+    const p = pt(a), q = pt(b);
+    const dy1 = p.side === 't' ? -h : h, dy2 = q.side === 't' ? -h : h;
+    const c1 = { x: p.x + (q.x - p.x) * 0.12, y: p.y + dy1 }, c2 = { x: q.x - (q.x - p.x) * 0.12, y: q.y + dy2 };
+    const line = mk('path', { class: cls, d: `M${p.x.toFixed(1)} ${p.y.toFixed(1)} C${c1.x.toFixed(1)} ${c1.y.toFixed(1)} ${c2.x.toFixed(1)} ${c2.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}` });
+    const ang = Math.atan2(q.y - c2.y, q.x - c2.x), L = 11, sp = 0.5;
+    const e = (k) => `${(q.x - L * Math.cos(ang + k)).toFixed(1)} ${(q.y - L * Math.sin(ang + k)).toFixed(1)}`;
+    const head = mk('path', { class: cls, d: `M${e(-sp)} L${q.x.toFixed(1)} ${q.y.toFixed(1)} L${e(sp)}` });
+    return { line, head, at, dur };
+  });
   const title = document.getElementById('spTitle'), sub = document.getElementById('spSub');
   if (reduce || typeof svg.animate !== 'function') return;
-  const ease = 'cubic-bezier(.45,.05,.35,1)';
-  const fade = (els, at, dy) => els.forEach((e, k) => e.animate([{ opacity: 0, transform: `translateY(${dy === undefined ? 8 : dy}px)` }, { opacity: 1, transform: 'none' }],
-    { duration: 450, delay: (at + k * 0.08) * 1000, easing: 'ease-out', fill: 'both' }));
-  const draw = (a, at, dur) => {
+  const fade = (els, at, dy) => els.forEach((el, k) => el.animate([{ opacity: 0, transform: `translateY(${dy === undefined ? 8 : dy}px)` }, { opacity: 1, transform: 'none' }],
+    { duration: 450, delay: (at + k * 0.07) * 1000, easing: 'ease-out', fill: 'both' }));
+  for (const a of arrows) {
     const L = a.line.getTotalLength(), H = a.head.getTotalLength();
     a.line.style.strokeDasharray = L + ' ' + L; a.head.style.strokeDasharray = H + ' ' + H;
-    a.line.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], { duration: dur * 1000, delay: at * 1000, easing: ease, fill: 'both' });
-    a.head.animate([{ strokeDashoffset: H }, { strokeDashoffset: 0 }], { duration: 220, delay: (at + dur) * 1000, easing: 'ease-out', fill: 'both' });
-  };
-  fade(r1.els, 0, 6);
-  draw(a1, 0.9, 1.0);
-  fade(r2.els.slice(0, 4), 2.0);
-  draw(a2, 2.5, 1.0);
-  fade(r2.els.slice(4), 3.6);
-  fade(r3.els, 4.2);
+    a.line.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], { duration: a.dur * 1000, delay: a.at * 1000, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' });
+    a.head.animate([{ strokeDashoffset: H }, { strokeDashoffset: 0 }], { duration: 220, delay: (a.at + a.dur) * 1000, easing: 'ease-out', fill: 'both' });
+  }
+  for (const [ri, i, j, at] of sc.steps) fade(rows[ri].toks.slice(i, j + 1).map((o) => o.el), at, ri ? 8 : 6);
   fade([title], 4.9); fade([sub], 5.2);
 }
 function splashStart() {
