@@ -45,6 +45,19 @@ async function splashOk(page, L, w, h) {
     return { has: true, full: q.top <= 0 && q.left <= 0 && q.bottom >= h && q.right >= w, corners: corners.every(Boolean), bg: getComputedStyle(el).backgroundColor };
   }, [w, h]);
   ok(r.has, `${L}: заставка при запуске`);
+  if (r.has) {
+    const c = await page.evaluate(() => {
+      const box = (id) => document.querySelector(id).getBoundingClientRect();
+      const t = document.getElementById('spTitle'), lh = parseFloat(getComputedStyle(t).lineHeight);
+      const sub = getComputedStyle(document.getElementById('spSub'));
+      const inn = box('.sp-in'), tap = box('#spTap');
+      return { line: box('#spTitle').height < lh * 1.5, sub: parseFloat(sub.fontSize), mid: (inn.top + inn.bottom) / 2 / innerHeight, tapBelow: tap.top >= inn.bottom - 1 || tap.left >= inn.right || tap.right <= inn.left, tapIn: tap.bottom <= innerHeight };
+    });
+    ok(c.line, `${L}: название заставки в одну строку`);
+    ok(c.sub >= 13, `${L}: подпись не мельче 13 px (${c.sub})`);
+    ok(c.mid > 0.4 && c.mid < 0.6, `${L}: сцена по центру экрана по вертикали (${c.mid.toFixed(2)})`);
+    ok(c.tapBelow && c.tapIn, `${L}: «Коснитесь, чтобы начать» — внизу, не налезает на сцену`);
+  }
   if (!r.has) return;
   ok(r.full && r.corners, `${L}: заставка на весь экран, до самого низа`);
   ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(r.bg), `${L}: у заставки сплошной фон`);
@@ -245,6 +258,31 @@ async function layoutOk(page, label, w) {
     for (let k = 0; k < 6; k++) { await page.goto(url); await page.waitForTimeout(150); seen.push(await page.evaluate(() => document.getElementById('spEx').dataset.scene)); }
     ok(seen.every((x, i) => !i || x !== seen[i - 1]), `при новом запуске — другая сцена (${seen.join(', ')})`);
     ok(errs.length === 0, 'сцены без ошибок JS ' + errs.join('; '));
+    await ctx.close();
+  }
+
+  // ---------- пропуск заставки касанием: до 5-й секунды касание не действует, после подсказки — сразу открывает ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.waitForTimeout(1500);
+    await page.mouse.click(196, 700);
+    await page.waitForTimeout(300);
+    ok(!await page.evaluate(() => window.__app.splashGone()), 'касание до 5-й секунды не закрывает заставку');
+    ok(!await page.evaluate(() => window.__app.splashTap()), 'до 5-й секунды подсказки «Коснитесь» нет');
+    await page.waitForFunction(() => window.__app.splashTap(), null, { timeout: 12000 });
+    const t = await page.evaluate(() => performance.now());
+    ok(t >= 5000 && t < 7000, `подсказка «Коснитесь, чтобы начать» — с 5-й секунды (${Math.round(t)} мс)`);
+    const op = await page.evaluate(() => new Promise((r) => setTimeout(() => r(+getComputedStyle(document.getElementById('spTap')).opacity), 1000)));
+    ok(op > 0.9, `подсказка видна (${op})`);
+    await page.mouse.click(196, 400);
+    await page.waitForTimeout(100);
+    const t2 = await page.evaluate(() => performance.now());
+    ok(await page.evaluate(() => window.__app.splashGone()) && t2 < 9000, `касание открывает приложение сразу (${Math.round(t2)} мс)`);
+    await page.waitForFunction(() => !document.getElementById('splash'), null, { timeout: 3000 });
+    ok(await page.isVisible('#inName'), 'после касания — первый экран');
+    await page.screenshot({ path: path.join(WORK, 'splash-tap-after.png') });
     await ctx.close();
   }
 
