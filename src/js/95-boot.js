@@ -81,8 +81,36 @@ function updBar(on) {
   document.body.appendChild(el);
 }
 
+// ---------- заставка ----------
+// Показывается при каждом запуске (она есть в разметке, ещё до скрипта). Держится не меньше 4 секунд от начала загрузки
+// страницы и до тех пор, пока не загрузилось всё: шрифты, значки, первый экран. Потом плавно исчезает.
+const SPLASH_MS = 4000;
+let splashGone = false;
+const splashWaiters = [];
+const afterSplash = (fn) => { if (splashGone) fn(); else splashWaiters.push(fn); };
+function splashHide() {
+  const el = document.getElementById('splash');
+  const loaded = new Promise((r) => (document.readyState === 'complete' ? r() : window.addEventListener('load', r, { once: true })));
+  const fonts = document.fonts && document.fonts.ready ? document.fonts.ready.catch(() => {}) : Promise.resolve();
+  const icon = new Promise((r) => { const im = new Image(); im.onload = im.onerror = r; im.src = 'icon-192.png'; }); // значок — в кэш браузера
+  const minTime = new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MS - performance.now())));
+  const finish = () => {
+    if (splashGone) return;
+    splashGone = true;
+    if (el) {
+      el.classList.add('loaded');
+      const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setTimeout(() => { el.classList.add('done'); setTimeout(() => el.remove(), reduce ? 0 : 500); }, reduce ? 0 : 200);
+    }
+    splashWaiters.splice(0).forEach((fn) => fn());
+  };
+  Promise.all([loaded, fonts, icon, minTime]).then(finish, finish);
+  setTimeout(finish, 15000); // что бы ни случилось, заставка не останется навсегда
+}
+
 // ---------- запуск ----------
 function boot() {
+  splashHide();
   applyTheme(store.get('theme', 'auto'));
   loadDb();
   dailyBackup();
@@ -96,7 +124,7 @@ function boot() {
   show();
   if (UPD_ON) {
     const was = updGet();
-    if (was && was.to === BUILD) { updPut(null); setTimeout(() => toast('Приложение обновлено'), 500); }
+    if (was && was.to === BUILD) { updPut(null); afterSplash(() => setTimeout(() => toast('Приложение обновлено'), 300)); }
     if (/[?&]v=/.test(location.search) && history.replaceState) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* не страшно */ } }
     setTimeout(() => updCheck(true), 1500);
     setInterval(() => { if (document.visibilityState === 'visible') updCheck(); }, 600000);
@@ -107,9 +135,9 @@ function boot() {
   if ('serviceWorker' in navigator && /^https:$/.test(location.protocol)) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* без офлайна */ }); });
   }
-  if (saveFail) toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000);
+  if (saveFail) afterSplash(() => toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000));
 }
 // для проверок (tools/check.js)
-window.__app = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: () => updCheck(true), busy: isBusy, ui: UI, me, db: () => DB, seed: (n) => seedRnd(n) };
+window.__app = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: () => updCheck(true), busy: isBusy, splashGone: () => splashGone, ui: UI, me, db: () => DB, seed: (n) => seedRnd(n) };
 window.__upd = window.__app;
 boot();
