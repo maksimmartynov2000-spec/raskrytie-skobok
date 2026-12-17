@@ -49,10 +49,10 @@ async function splashOk(page, L, w, h) {
   ok(r.full && r.corners, `${L}: заставка на весь экран, до самого низа`);
   ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(r.bg), `${L}: у заставки сплошной фон`);
   const t = await page.evaluate(() => performance.now());
-  ok(t < 5500 && await page.evaluate(() => !window.__app.splashGone()), `${L}: заставка ещё на экране (${Math.round(t)} мс)`);
+  ok(t < 9500 && await page.evaluate(() => !window.__app.splashGone()), `${L}: заставка ещё на экране (${Math.round(t)} мс)`);
   await page.waitForFunction(() => window.__app.splashGone(), null, { timeout: 20000 });
   const t2 = await page.evaluate(() => performance.now());
-  ok(t2 >= 5990, `${L}: заставка держится 6 секунд (${Math.round(t2)} мс)`);
+  ok(t2 >= 9990, `${L}: заставка держится 10 секунд (${Math.round(t2)} мс)`);
 }
 
 async function layoutOk(page, label, w) {
