@@ -29,6 +29,29 @@
 </style>
 </head>
 <body>
+<!-- Заставка: видна сразу, ещё до скрипта. Скрывает её splashHide() в 95-boot.js — не раньше 4 секунд и после загрузки. -->
+<div id="splash" role="img" aria-label="Algebra Basics — загрузка">
+  <div class="sp-in">
+    <svg class="sp-ex" viewBox="0 0 300 140" aria-hidden="true">
+      <g class="sp-arcs" fill="none" stroke-width="3.2" stroke-linecap="round">
+        <path class="a1" pathLength="1" d="M80 72 Q102 34 124 72"/>
+        <path class="a2" pathLength="1" d="M80 72 Q139 10 198 72"/>
+        <circle class="d1" cx="124" cy="72" r="4"/><circle class="d2" cx="198" cy="72" r="4"/>
+      </g>
+      <g class="sp-q">
+        <text x="80" y="120">3</text><text x="103" y="117">(</text><text x="124" y="120" class="v">x</text>
+        <text x="161" y="117" class="op">+</text><text x="198" y="120">4</text><text x="220" y="117">)</text>
+      </g>
+      <g class="sp-a">
+        <text x="90" y="120">3</text><text x="116" y="120" class="v">x</text>
+        <text x="155" y="117" class="op">+</text><text x="206" y="120">12</text>
+      </g>
+    </svg>
+    <div class="sp-title">Algebra Basics</div>
+    <div class="sp-sub" lang="en">Simplify · Expand · Factorise</div>
+    <div class="sp-bar" aria-hidden="true"><i></i></div>
+  </div>
+</div>
 <header class="appbar" id="appbar">
   <button type="button" class="ab-back" id="abBack" aria-label="Назад" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div class="ab-title" id="abTitle">Algebra Basics</div>
