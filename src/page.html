@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<!-- Заставка: видна сразу, ещё до скрипта. Пример раскладывает и анимирует splashRun(), скрывает splashHide() (95-boot.js) — не раньше 6 секунд и после загрузки. -->
+<!-- Заставка: видна сразу, ещё до скрипта. Пример раскладывает и анимирует splashRun(), скрывает splashHide() (95-boot.js): сама через 10 секунд, касанием — после «Коснитесь, чтобы начать» (с 5-й секунды и после загрузки). -->
 <div id="splash" role="img" aria-label="Algebra Basics — загрузка">
   <div class="sp-in">
     <svg class="sp-ex" id="spEx" viewBox="0 0 340 290" aria-hidden="true"></svg>
@@ -37,6 +37,7 @@
     <div class="sp-sub" id="spSub" lang="en">Simplify · Expand · Factorise</div>
     <div class="sp-bar" aria-hidden="true"><i></i></div>
   </div>
+  <div class="sp-tap" id="spTap">Коснитесь, чтобы начать</div>
 </div>
 <header class="appbar" id="appbar">
   <button type="button" class="ab-back" id="abBack" aria-label="Назад" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
