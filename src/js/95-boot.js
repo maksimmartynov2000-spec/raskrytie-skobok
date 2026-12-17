@@ -82,9 +82,79 @@ function updBar(on) {
 }
 
 // ---------- заставка ----------
-// Показывается при каждом запуске (она есть в разметке, ещё до скрипта). Держится не меньше 4 секунд от начала загрузки
+// Показывается при каждом запуске (она есть в разметке, ещё до скрипта). Держится не меньше 6 секунд от начала загрузки
 // страницы и до тех пор, пока не загрузилось всё: шрифты, значки, первый экран. Потом плавно исчезает.
-const SPLASH_MS = 4000;
+const SPLASH_MS = 6000;
+
+// Пример на заставке: раскладка по настоящим ширинам знаков и анимация по шагам (Web Animations).
+// Шаги (секунды от старта): пример 0–0.6 → стрелка к x 0.9–1.9 → «= 3·x» 2.0 → стрелка к 4 2.5–3.5 → «+ 3·4» 3.6 →
+// итог «= 3x + 12» 4.2–4.6 → название 4.9, подпись 5.2. При «уменьшении движения» — сразу последний кадр.
+function splashRun() {
+  const svg = document.getElementById('spEx');
+  if (!svg || svg.childNodes.length) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
+  // ряд: [текст, класс, зазор слева]; y — базовая линия
+  const row = (items, y) => {
+    const els = items.map(([t, c]) => { const e = mk('text', { class: c || '' }); e.textContent = t; return e; });
+    const ws = els.map((e) => e.getComputedTextLength());
+    let w = 0; items.forEach((it, i) => { w += (i ? it[2] || 0 : 0) + ws[i]; });
+    return { items, els, ws, w, y, pos: [] };
+  };
+  const place = (r, x0) => {
+    let x = x0;
+    r.els.forEach((e, i) => {
+      if (i) x += r.items[i][2] || 0;
+      e.setAttribute('x', x.toFixed(1));
+      e.setAttribute('y', r.y - (/op/.test(r.items[i][1]) ? 3 : 0));
+      r.pos[i] = { x, c: x + r.ws[i] / 2, r: x + r.ws[i] };
+      x += r.ws[i];
+    });
+  };
+  const G = 12; // зазор вокруг «+» и «=»
+  const r1 = row([['3', ''], ['(', 'par', 2], ['x', 'v', 3], ['+', 'op', G], ['4', '', G], [')', 'par', 3]], 112);
+  const r2 = row([['=', 'op'], ['3', 'c1', G], ['·', 'op c1', 1], ['x', 'v c1', 1], ['+', 'op', G], ['3', 'c2', G], ['·', 'op c2', 1], ['4', 'c2', 1]], 192);
+  const r3 = row([['=', 'op'], ['3', 'c1', G], ['x', 'v c1', 2], ['+', 'op', G], ['12', 'c2', G]], 270);
+  const eq = r2.ws[0] + G, wmax = Math.max(r1.w + eq, r2.w, r3.w), x0 = 170 - wmax / 2;
+  place(r1, x0 + eq); place(r2, x0); place(r3, x0);
+  // стрелка из тройки: плавная дуга (кубическая кривая) и наконечник по касательной в конце
+  const arrow = (x2, h, cls) => {
+    const x1 = r1.pos[0].c + 2, y = r1.y - 44, d = x2 - x1;
+    const c1x = x1 + d * 0.12, c2x = x2 - d * 0.12, cy = y - h;
+    const line = mk('path', { class: cls, d: `M${x1} ${y - 2} C${c1x} ${cy} ${c2x} ${cy} ${x2} ${y}` });
+    const ang = Math.atan2(y - cy, x2 - c2x), L = 11, sp = 0.5;
+    const p = (a) => `${(x2 - L * Math.cos(a)).toFixed(1)} ${(y - L * Math.sin(a)).toFixed(1)}`;
+    const head = mk('path', { class: cls, d: `M${p(ang - sp)} L${x2} ${y} L${p(ang + sp)}` });
+    return { line, head };
+  };
+  const a1 = arrow(r1.pos[2].c + 1, 40, 'c1'), a2 = arrow(r1.pos[4].c, 70, 'c2');
+  const title = document.getElementById('spTitle'), sub = document.getElementById('spSub');
+  if (reduce || typeof svg.animate !== 'function') return;
+  const ease = 'cubic-bezier(.45,.05,.35,1)';
+  const fade = (els, at, dy) => els.forEach((e, k) => e.animate([{ opacity: 0, transform: `translateY(${dy === undefined ? 8 : dy}px)` }, { opacity: 1, transform: 'none' }],
+    { duration: 450, delay: (at + k * 0.08) * 1000, easing: 'ease-out', fill: 'both' }));
+  const draw = (a, at, dur) => {
+    const L = a.line.getTotalLength(), H = a.head.getTotalLength();
+    a.line.style.strokeDasharray = L + ' ' + L; a.head.style.strokeDasharray = H + ' ' + H;
+    a.line.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], { duration: dur * 1000, delay: at * 1000, easing: ease, fill: 'both' });
+    a.head.animate([{ strokeDashoffset: H }, { strokeDashoffset: 0 }], { duration: 220, delay: (at + dur) * 1000, easing: 'ease-out', fill: 'both' });
+  };
+  fade(r1.els, 0, 6);
+  draw(a1, 0.9, 1.0);
+  fade(r2.els.slice(0, 4), 2.0);
+  draw(a2, 2.5, 1.0);
+  fade(r2.els.slice(4), 3.6);
+  fade(r3.els, 4.2);
+  fade([title], 4.9); fade([sub], 5.2);
+}
+function splashStart() {
+  const go = () => { try { splashRun(); } catch (e) { /* без примера заставка всё равно работает */ } };
+  // ширины знаков меряются после загрузки шрифта (он встроен — это доли секунды); не дольше 800 мс
+  if (document.fonts && document.fonts.load) {
+    Promise.race([document.fonts.load('600 50px "Lora B"'), new Promise((r) => setTimeout(r, 800))]).then(go, go);
+  } else go();
+}
 let splashGone = false;
 const splashWaiters = [];
 const afterSplash = (fn) => { if (splashGone) fn(); else splashWaiters.push(fn); };
@@ -110,6 +180,7 @@ function splashHide() {
 
 // ---------- запуск ----------
 function boot() {
+  splashStart();
   splashHide();
   applyTheme(store.get('theme', 'auto'));
   loadDb();
