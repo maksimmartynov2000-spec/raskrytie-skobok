@@ -217,6 +217,8 @@ textarea.text{min-height:120px;font-size:16px;resize:vertical;font-family:ui-mon
 .sp-ex text.v{font-family:"Times New Roman",Times,serif;font-style:italic;font-weight:400;font-size:56px}
 .sp-ex text.op{font-family:var(--f-body);font-weight:400;font-size:44px}
 .sp-ex text.par{font-weight:400}
+.sp-ex text.mul{font-size:38px}
+.sp-ex text.sq{font-size:31px}
 .sp-ex .c1{fill:var(--sp-a1)} .sp-ex .c2{fill:var(--sp-a2)}
 .sp-ex path{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .sp-ex path.c1{stroke:var(--sp-a1);fill:none} .sp-ex path.c2{stroke:var(--sp-a2);fill:none}

@@ -236,7 +236,7 @@ function rn(node) {
         if (r.kind === 'sum' || (i > 0 && r.neg)) body = '(' + (r.neg ? MINUS : '') + r.h + ')';
         else { body = r.h; if (i === 0 && r.neg) neg = true; }
         // точка нужна, если следующий множитель начинается с цифры: 2·37·63, 2·37²
-        if (i > 0 && body === r.h && (r.num || (r.kind === 'pow' && rn(x.b).num))) h += '·';
+        if (i > 0 && body === r.h && (r.num || (r.kind === 'pow' && rn(x.b).num))) h += '×'; // умножение — крестиком (решение владельца)
         h += body;
       });
       return { neg, h, kind: 'prod' };
