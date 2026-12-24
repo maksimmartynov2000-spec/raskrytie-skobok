@@ -7,6 +7,7 @@ function applyTheme(t) {
 // ---------- заставка ----------
 // Показывается при каждом запуске (она есть в разметке, ещё до скрипта), кроме возврата после обновления в фоне (appUpdated). Держится не меньше 10 секунд от начала загрузки
 // страницы и до тех пор, пока не загрузилось всё: шрифты, значки, первый экран. Потом плавно исчезает.
+// Полная — раз в день: если сегодня заставка уже закончилась (день — в alg:splashDay), пропустить её касанием можно сразу. Без касания идёт как всегда.
 const SPLASH_MS = 10000;
 // Сцены расписаны в секундах для 6-секундной заставки; при 10 секундах всё идёт медленнее в том же порядке (TS = 10/6).
 const SPLASH_TS = SPLASH_MS / 6000;
@@ -148,23 +149,26 @@ function splashHide() {
   const wait = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms - performance.now())));
   const ready = Promise.all([loaded, fonts, icon]);
   const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const today = dayKey(), again = store.get('splashDay', '') === today;
   let canTap = false;
+  const tapOn = () => {
+    if (splashGone) return;
+    canTap = true;
+    if (el) el.classList.add('tap');
+  };
   const finish = () => {
     if (splashGone) return;
     splashGone = true;
+    if (!again) store.set('splashDay', today);
     if (el) {
       el.classList.add('loaded');
       setTimeout(() => { el.classList.add('done'); setTimeout(() => el.remove(), reduce ? 0 : 500); }, reduce ? 0 : 200);
     }
     splashWaiters.splice(0).forEach((fn) => fn());
   };
-  // до подсказки касание ничего не делает; после — сразу открывает приложение
+  // до подсказки касание ничего не делает; после — сразу открывает приложение. Повторный запуск за день — подсказка сразу
   if (el) el.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (canTap) finish(); });
-  Promise.all([ready, wait(SPLASH_TAP_MS)]).then(() => {
-    if (splashGone) return;
-    canTap = true;
-    if (el) el.classList.add('tap');
-  });
+  if (again) tapOn(); else Promise.all([ready, wait(SPLASH_TAP_MS)]).then(tapOn);
   Promise.all([ready, wait(SPLASH_MS)]).then(finish, finish);
   setTimeout(finish, 15000); // что бы ни случилось, заставка не останется навсегда
 }
@@ -187,6 +191,9 @@ function boot() {
   const p = me();
   if (p && p.run) UI.tab = 'mix';
   show();
+  document.addEventListener('visibilitychange', dayTurn);
+  window.addEventListener('pageshow', dayTurn);
+  setInterval(dayTurn, 30000); // полночь, пока приложение на экране
   cloudStart(); // раньше updStart: при сворачивании сначала отправить прогресс, потом обновляться
   updStart();
   if (saveFail) afterSplash(() => toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000));
