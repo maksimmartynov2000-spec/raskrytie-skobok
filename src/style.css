@@ -90,7 +90,8 @@ sup{font-size:.62em;line-height:0;vertical-align:.75em;margin-left:.03em}
 .rt>span{border-top:max(1.4px,.06em) solid currentColor;padding:0 .08em 0 .04em;margin-left:.02em}
 .bx{display:inline-block;min-width:1.35em;height:1.35em;line-height:1.3em;border:2px dashed var(--accent-ink);border-radius:6px;font-size:.72em;font-style:normal;font-weight:700;color:var(--accent-ink);text-align:center;vertical-align:.08em;padding:0 .15em;margin:0 .06em}
 .sep{font-style:normal;font-size:.72em;color:var(--muted);margin:0 .6em;font-family:var(--f-body)}
-.mxs{font-size:17px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mxs{font-size:17px;color:var(--ink)}
+.mxs .nx{display:inline-block;white-space:nowrap}
 
 /* ---------- «Сегодня» и настройки ---------- */
 .today{display:flex;flex-direction:column;gap:12px}
@@ -226,6 +227,7 @@ sup{font-size:.62em;line-height:0;vertical-align:.75em;margin-left:.03em}
 .start .lead{margin:-6px 0 0;text-align:center;color:var(--muted);font-size:16px}
 .exs{display:flex;flex-direction:column;gap:10px}
 .exs>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.exs.col>div{flex-direction:column;align-items:flex-start;gap:4px} /* формулировка длинная — выражение под ней */
 .exs .mx{font-size:23px;white-space:nowrap}
 .en{font-family:var(--f-body);font-style:normal;font-weight:600;color:var(--accent-ink)}
 .mxs .en{font-size:15px}
@@ -248,8 +250,29 @@ textarea.text{min-height:120px;font-size:16px;resize:vertical;font-family:ui-mon
 /* телефон: самый длинный вариант (x² + 14x + 49) помещается в две колонки, и сетка не меняется от задания к заданию */
 @media (max-width:559px){.opt{padding:10px 6px 10px 24px}.opt .k{left:8px;top:6px}}
 @media (max-width:340px){.opts{gap:8px}.qcard{padding:12px;gap:6px}.opts.wide .opt{min-height:44px;padding-top:4px;padding-bottom:4px}}
-@media (max-width:370px){.mx{font-size:24px}.opt{font-size:19px}html.isroot .ab-title{font-size:22px}}
+@media (max-width:370px){.mx{font-size:24px}.opt{font-size:19px}html.isroot .ab-title{font-size:22px}.ab-title{max-height:3.6em}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- языки, первый запуск, установка ---------- */
+.sheet.full{top:0;width:100%;max-height:none;border-radius:0;transform:none;left:0;
+  padding:calc(24px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right),(100% - 560px)/2) 0 max(16px,env(safe-area-inset-left),(100% - 560px)/2)}
+.sheet h1{font-family:var(--f-display);font-weight:600;font-size:30px;line-height:1.15;margin:0}
+.langs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.lang{font-weight:500;padding-inline:8px}
+.lang[aria-pressed="true"]{border-color:var(--accent-ink);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.sheet-foot{position:sticky;bottom:0;margin-top:auto;padding:12px 0 calc(16px + env(safe-area-inset-bottom));background:var(--paper)}
+.pic{width:24px;height:24px;fill:currentColor;flex:none}
+.pic .l{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.inst-pic{width:88px;height:88px;border-radius:22px;background:var(--accent-soft);color:var(--accent-ink);display:grid;place-items:center}
+.inst-pic .pic{width:56px;height:56px}
+.inst-pic .l{stroke-width:1.4}
+.inst-ok{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ok);margin:0}
+.steps{margin:0;padding:0;list-style:none;counter-reset:st;display:flex;flex-direction:column;gap:12px}
+.steps li{counter-increment:st;display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.steps li::before{content:counter(st);flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:16px;line-height:28px;text-align:center}
+.steps li>span{min-width:0;overflow-wrap:anywhere}
+.steps .pic{width:28px;height:28px;vertical-align:-8px;padding:3px;border-radius:8px;background:var(--accent-soft);color:var(--accent-ink)}
+h1:lang(zh-Hans),h2:lang(zh-Hans),h3:lang(zh-Hans){line-height:1.4}
 
 /* ---------- заставка ----------
    Пример решается у ученика на глазах (вариант «три строки, как в тетради»):
@@ -272,13 +295,13 @@ html.upd #splash{display:none}
 .sp-ex text.v{font-family:"Times New Roman",Times,serif;font-style:italic;font-weight:400;font-size:62px}
 .sp-ex text.op{font-family:var(--f-body);font-weight:400;font-size:44px}
 .sp-ex text.par{font-weight:400}
-.sp-ex text.mul{font-size:38px}
+.sp-ex text.mul{font-size:38px} .sp-ex text.dot{font-size:46px}
 .sp-ex text.sq{font-size:31px}
 .sp-ex .c1{fill:var(--sp-a1)} .sp-ex .c2{fill:var(--sp-a2)} .sp-ex .c3{fill:var(--sp-a3)}
 .sp-ex path{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .sp-ex path.c1{stroke:var(--sp-a1);fill:none} .sp-ex path.c2{stroke:var(--sp-a2);fill:none}
 .sp-title{font-family:var(--f-display);font-weight:600;font-size:min(38px,10vw);line-height:1.15;white-space:nowrap;color:var(--accent);margin-top:10px;opacity:0}
-.sp-sub{font-size:16px;font-weight:600;letter-spacing:.04em;color:var(--ink);opacity:0}
+.sp-sub{text-align:center;text-wrap:balance;font-size:16px;font-weight:600;letter-spacing:.04em;color:var(--ink);opacity:0}
 .sp-tap{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 34px);text-align:center;font-size:16px;font-weight:600;color:var(--muted);opacity:0;transition:opacity .8s ease;pointer-events:none}
 #splash.tap{cursor:pointer} #splash.tap .sp-tap{opacity:1}
 /* низкий экран (телефон боком): подсказка — в правом нижнем углу, чтобы не налезать на сцену */

@@ -66,7 +66,7 @@ function splashRun() {
   const g = document.createElementNS(NS, 'g'); svg.appendChild(g);
   const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); g.appendChild(e); return e; };
   // степень — обычная 2, поднятая и уменьшенная (знак ² в шрифте слишком мелкий)
-  const kind = (t) => (t === 'x' ? 'v' : /^[+−=]$/.test(t) ? 'op' : t === '×' ? 'op mul' : /^[()]$/.test(t) ? 'par' : t === '²' ? 'sq' : '');
+  const kind = (t) => (t === 'x' ? 'v' : /^[+−=]$/.test(t) ? 'op' : t === '×' ? 'op mul' : t === '·' ? 'op mul dot' : /^[()]$/.test(t) ? 'par' : t === '²' ? 'sq' : '');
   const gap = (a, b) => {
     if (/op/.test(a.k) && !/mul/.test(a.k) || /op/.test(b.k) && !/mul/.test(b.k)) return 12;
     if (/mul/.test(a.k) || /mul/.test(b.k)) return 4;
@@ -76,7 +76,8 @@ function splashRun() {
     return 2;
   };
   const YS = sc.ys || [112, 192, 270];
-  const rows = sc.rows.map((src, ri) => {
+  const sign = window.L10N.rules[LANG.task].mul; // умножение — знаком языка заданий
+  const rows = sc.rows.map((r) => r.replace(/×/g, sign)).map((src, ri) => {
     const toks = src.split(' ').map((s) => { const [t, c] = s.split('/'); return { t, k: kind(t), c: c || '' }; });
     toks.forEach((o) => { o.el = mk('text', { class: (o.k + ' ' + o.c).trim() }); o.el.textContent = o.k === 'sq' ? '2' : o.t; o.w = o.el.getComputedTextLength(); });
     let w = 0; toks.forEach((o, i) => { w += (i ? gap(toks[i - 1], o) : 0) + o.w; });
@@ -175,6 +176,7 @@ function splashHide() {
 
 // ---------- запуск ----------
 function boot() {
+  drawLang();
   if (window.appUpdated) { // человек возвращается туда, где был: заставку не показываем (в разметке её прячет класс upd)
     splashGone = true;
     const el = document.getElementById('splash');
@@ -191,14 +193,16 @@ function boot() {
   const p = me();
   if (p && p.run) UI.tab = 'mix';
   show();
+  if (LANG.first) openSheet('lang'); // первый запуск: языки → установка → имя
   document.addEventListener('visibilitychange', dayTurn);
   window.addEventListener('pageshow', dayTurn);
   setInterval(dayTurn, 30000); // полночь, пока приложение на экране
   cloudStart(); // раньше updStart: при сворачивании сначала отправить прогресс, потом обновляться
   updStart();
-  if (saveFail) afterSplash(() => toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000));
+  if (saveFail) afterSplash(() => toast(U('saveFail'), 6000));
 }
 // для проверок (tools/check.js)
-window.__app = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy, splashGone: () => splashGone, splashTap: () => !!document.querySelector('#splash.tap'), ui: UI, me, db: () => DB, seed: (n) => seedRnd(n) };
+window.__app = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy, splashGone: () => splashGone, splashTap: () => !!document.querySelector('#splash.tap'), ui: UI, me, db: () => DB, seed: (n) => seedRnd(n),
+  lang: LANG, setLang: (ui, task) => { pickLang('ui', ui); pickLang('task', task); }, missing: window.L10N.missing, device: deviceOf, installHtml, gen: genTask, taskQ, taskX: (x) => x, show, openSheet, closeSheet, report: () => reportText(me()) };
 window.__upd = window.__app;
 boot();
