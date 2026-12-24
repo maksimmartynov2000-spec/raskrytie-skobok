@@ -6,7 +6,7 @@
 //             mixes: [{d, n, ok, k, lv}], run: незаконченный микс или null,
 //             cloud: подключение к облаку (36-cloud.js; нет — не подключён), imp: правда, если вставляли код ALG1 или подключались раньше }
 //   n — ответов, ok — верных, st — верных подряд, m — день освоения (номер дня, 0 — не освоена), t — время последнего ответа (минуты)
-const APP = { key: 'alg:', master: 7, dbv: 1 };
+const APP = { name: 'Algebra Basics', key: 'alg:', master: 7, dbv: 1 };
 const MASTER_N = APP.master;
 const EPOCH = Date.UTC(2026, 0, 1);
 
@@ -79,6 +79,7 @@ function addProfile(name) { const p = newProfile(name); DB.profiles[p.id] = p; D
 const profileList = () => Object.values(DB.profiles).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 
 // ---------- копии на устройстве: раз в день и перед загрузкой кода (хранятся 3 последние) ----------
+// why хранится по-русски, как в прежних версиях; на экране — на языке интерфейса (WHY в 40-ui.js)
 function backup(why) {
   const list = store.get('bak', []);
   list.push({ at: Date.now(), why, db: DB });

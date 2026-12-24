@@ -1,8 +1,8 @@
 {
   "name": "Algebra Basics",
   "short_name": "Algebra",
-  "description": "Тренажёр: приведение подобных, раскрытие скобок, разложение на множители",
-  "lang": "ru",
+  "description": "Algebra Basics practice",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

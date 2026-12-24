@@ -93,7 +93,7 @@ for (const t of G.TOPICS) {
     verify(task, `тема ${t.id}`, t.lv);
     if (i < 4) examples.push(`${t.id}. ${task.q}: ${G.plain(task.x)} → ${task.opts.map((x) => (x.ok ? '[' : '') + G.plain(x.h) + (x.ok ? ']' : '')).join(' ; ')}`);
   }
-  console.log(`  тема ${String(t.id).padStart(2)} ${t.t}: ${total - n0} заданий`);
+  console.log(`  тема ${String(t.id).padStart(2)} ${G.L10N.dict.ru['t' + t.id]}: ${total - n0} заданий`);
 }
 // разнообразие: в каждой теме мало повторов
 for (const t of G.TOPICS) {
