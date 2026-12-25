@@ -1,7 +1,7 @@
 // ===================== Экраны =====================
 // Два раздела: «Программа» (сегодня, темы по уровням → тренировка) и «Микс» (настройка → N заданий → итог).
 // Все фразы — в словарях (04-words-shared.js, 05-words.js): U — на языке интерфейса, T, taskQ — на языке заданий (34-lang.js).
-// Кнопки в шапке: «Настройки» — языки и установка, есть на всех экранах; «Ученик» — имя, отправить и вставить код, ученики, тема, копии.
+// Кнопки в шапке: «Настройки» (46-settings.js) есть на всех экранах; «Ученик» (44-me.js) — на главном. Вход — 41-entry.js.
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const UI = { tab: 'prog', view: null, topic: null, task: null, answered: null, shownAt: 0, recent: [], sheet: null, mixRes: null, sharing: false, linking: false, sample: {} };
@@ -26,7 +26,6 @@ const dayRu = (k) => { const [, m, d] = k.split('-').map(Number); return d + ' '
 
 const optsFor = (p, k) => ({ k: k || ['c', 'e', 'f'] });
 const dayText = (k) => { const [y, m, d] = k.split('-').map(Number); return LANG.ui === 'ru' ? dayRu(k) : dateText(new Date(y, m - 1, d), { day: 'numeric', month: 'long' }); };
-const WHY = { 'копия за день': 'whyDay', 'перед загрузкой кода': 'whyCode', 'перед подключением облака': 'whyCloud', 'перед возвратом копии': 'whyBack' };
 
 // пример задания для списка тем (одинаковый при каждом открытии)
 function sampleOf(t) {
@@ -51,6 +50,7 @@ function setBar() {
   document.documentElement.classList.toggle('notab', !root || !me());
   $('#abBack').hidden = root;
   $('#tMe').hidden = !root || !me();
+  $('#tSet').hidden = !me() && LANG.first; // языки как раз на экране
   let title = APP.name;
   if (me()) {
     if (UI.view === 'topic') title = topicName(UI.topic);
@@ -67,7 +67,7 @@ function show() {
   const p = me();
   const app = $('#app');
   document.documentElement.classList.toggle('train', !!p && (UI.view === 'topic' || UI.view === 'mixrun'));
-  if (!p) app.innerHTML = viewStart();
+  if (!p) app.innerHTML = viewEntry();
   else if (UI.view === 'topic' || UI.view === 'mixrun') app.innerHTML = viewTrain();
   else if (UI.view === 'mixres') app.innerHTML = viewMixRes();
   else app.innerHTML = UI.tab === 'mix' ? viewMix() : viewProg();
@@ -86,24 +86,15 @@ function dayTurn() {
 }
 function go(patch) { Object.assign(UI, patch); show(); window.scrollTo(0, 0); enter(); }
 
-// ---------- первое открытие ----------
-function viewStart() {
-  return '<div class="start">'
-    + '<div class="logo">' + APP.name + '</div>'
-    + '<p class="lead">' + U('lead') + '</p>'
-    + '<div class="card"><div class="exs' + (START_EX.some(([q]) => taskQ(q).length > 18) ? ' col' : '') + '">' + START_EX.map(([q, x]) => '<div><span class="label" lang="' + taskLang() + '">' + taskQ(q, render(x)) + '</span><span class="mx">' + render(x) + '</span></div>').join('') + '</div></div>'
-    + '<div class="card"><h3>' + U('whoName') + '</h3><p>' + U('whoNote') + '</p>'
-    + '<div style="margin-top:12px"><input class="text" id="inName" type="text" autocomplete="given-name" maxlength="40" placeholder="' + U('name') + '" enterkeyhint="go"></div>'
-    + '<div class="row" style="margin-top:12px"><button type="button" class="btn primary big wide" data-act="start">' + U('start') + '</button></div></div>'
-    + '<button type="button" class="btn ghost" data-act="paste">' + U('haveCode') + '</button>'
-    + '</div>';
-}
+// аккаунт профиля (35-accounts.js); без облака — ничего
+const accPill = (p) => (accOf(p) ? '<span class="pill a' + accOf(p) + '">' + accName(p) + '</span>' : '');
 
 // ---------- «Программа» ----------
 function todayCard(p) {
   const d = p.days[dayKey()] || { n: 0, ok: 0, s: 0, m: [], tp: [] };
   const mins = Math.round(d.s / 60);
-  let h = '<section class="card today"><div class="row" style="justify-content:space-between"><h2>' + U('today') + '</h2><span class="small">' + esc(p.name) + ' · ' + dayText(dayKey()) + '</span></div>';
+  let h = '<section class="card today"><div class="row" style="justify-content:space-between"><h2>' + U('today') + '</h2><span class="small">' + (accOf(p) ? '' : esc(p.name) + ' · ') + dayText(dayKey()) + '</span></div>';
+  if (accOf(p)) h += '<div class="who"><b>' + esc(p.name) + '</b>' + accPill(p) + '</div>';
   h += '<div class="stats"><div class="stat"><b>' + d.n + '</b><span>' + U('tasksW', { n: d.n }) + '</span></div>'
     + '<div class="stat"><b>' + (d.n ? pctText(d.ok, d.n) : '—') + '</b><span>' + U('statRight') + '</span></div>'
     + '<div class="stat"><b>' + mins + '</b><span>' + U('statMin') + '</span></div></div>';
@@ -111,14 +102,9 @@ function todayCard(p) {
   h += '<button type="button" class="btn primary wide" data-act="share">' + U('shareBtn') + '</button></section>';
   return h;
 }
-const START_EX = [
-  ['Simplify', A.add([1, P(X(3))], [1, P(X(5))])],
-  ['Expand', prod(C(3), padd(X(1), C(4)))],
-  ['Factorise', P(padd(X(6), C(9)))],
-];
 function viewProg() {
   const p = me();
-  let h = todayCard(p);
+  let h = todayCard(p) + hintCard();
   for (const L of LEVELS) {
     const ts = TOPICS.filter((t) => t.lv === L.lv);
     const done = ts.filter((t) => isMastered(p, t.id)).length;
@@ -304,7 +290,7 @@ function openSheet(kind, data) {
   el.scrollTop = 0;
   if (!opened) return;
   anim($('#veil'), [{ opacity: 0 }, { opacity: 1 }]);
-  if (kind !== 'paste' && !setupFull(UI.sheet)) anim(el, [{ transform: 'translate(-50%,100%)' }, { transform: 'translate(-50%,0)' }], 200); // в «Вставить код» сразу поле ввода: под клавиатурой окно не двигаем
+  if (kind !== 'paste') anim(el, [{ transform: 'translate(-50%,100%)' }, { transform: 'translate(-50%,0)' }], 200); // в «Вставить код» сразу поле ввода: под клавиатурой окно не двигаем
 }
 // Окно закрывается сразу, а уезжает его снимок: он без номеров и кнопок для программы, нажатия проходят сквозь него
 function sheetGhost() {
@@ -323,106 +309,20 @@ function closeSheet() { UI.sheet = null; document.documentElement.classList.remo
 function drawSheet() {
   const el = $('#sheet');
   el.innerHTML = sheetHtml();
-  el.classList.toggle('full', setupFull(UI.sheet)); // первый запуск — на весь экран
   const h = el.querySelector('h1, h2');
   el.setAttribute('aria-label', h ? h.textContent : APP.name);
 }
 function refreshSheet() { if (UI.sheet) drawSheet(); }
-const sheetHead = (title) => '<div class="sh-head"><h2>' + title + '</h2><button type="button" class="sh-x" data-act="close" aria-label="' + U('closeX') + '">✕</button></div>';
-function sheetHtml() {
-  const s = UI.sheet, p = me();
-  if (SETUP.includes(s.kind)) return setupHtml(s);
-  if (s.kind === 'me') {
-    const t = totals(p);
-    const theme = store.get('theme', 'auto');
-    let h = sheetHead(esc(p.name));
-    h += '<div class="card"><div class="stats"><div class="stat"><b>' + t.n + '</b><span>' + U('total') + '</span></div><div class="stat"><b>' + (t.n ? pctText(t.ok, t.n) : '—') + '</b><span>' + U('statRight') + '</span></div><div class="stat"><b>' + t.m + '</b><span>' + U('topicsDone', { n: TOPICS.length }) + '</span></div></div></div>';
-    // подключённым к облаку код нужен редко — он внизу окна, под заголовком «Запасной код»
-    const codeCard = (title, text, main) => '<div class="card" id="codes"><h3>' + title + '</h3><p>' + text + '</p>'
-      + '<div class="next" style="margin-top:12px"><button type="button" class="btn' + main + ' wide" data-act="share">' + U('share') + '</button><button type="button" class="btn wide" data-act="paste">' + U('paste') + '</button></div></div>';
-    if (!p.cloud) h += codeCard(U('progress'), U('codeNote'), ' primary');
-    h += cloudCard(p, s.data);
-    const list = profileList();
-    h += '<div class="card"><h3>' + U('students') + '</h3><div class="plist" style="margin-top:10px">' + list.map((x) => '<button type="button" class="btn wide" data-act="switch" data-id="' + x.id + '"><span>' + esc(x.name) + '</span>' + (x.id === p.id ? '<span class="pill g">' + U('now') + '</span>' : '<span class="small">' + tasksWord(totals(x).n) + '</span>') + '</button>').join('') + '</div>'
-      + (s.data.add ? '<div class="row" style="margin-top:10px"><input class="text" id="inNew" type="text" maxlength="40" placeholder="' + U('studentName') + '" style="flex:1"><button type="button" class="btn primary" data-act="addok">' + U('add') + '</button></div>'
-        : s.data.rename ? '<div class="row" style="margin-top:10px"><input class="text" id="inRen" type="text" maxlength="40" value="' + esc(p.name) + '" style="flex:1"><button type="button" class="btn primary" data-act="renok">' + U('save') + '</button></div>'
-          : '<div class="row" style="margin-top:8px"><button type="button" class="btn ghost" data-act="add">' + U('addStudent') + '</button><button type="button" class="btn ghost" data-act="rename">' + U('rename') + '</button></div>') + '</div>';
-    h += '<div class="card"><h3>' + U('theme') + '</h3><div class="seg" style="margin-top:10px" role="group">' + [['auto', U('themeAuto')], ['light', U('themeLight')], ['dark', U('themeDark')]].map(([k, n]) => '<button type="button" data-theme-set="' + k + '" aria-pressed="' + (theme === k) + '">' + n + '</button>').join('') + '</div></div>';
-    const bak = store.get('bak', []);
-    h += '<div class="card"><h3>' + U('copies') + '</h3><p>' + U('copiesNote') + '</p>'
-      + (bak.length ? '<div class="plist" style="margin-top:10px">' + bak.slice().reverse().map((b, i) => '<button type="button" class="btn wide" data-act="restore" data-i="' + (bak.length - 1 - i) + '"><span>' + whenText(b.at) + '</span><span class="small">' + esc(WHY[b.why] ? U(WHY[b.why]) : b.why) + '</span></button>').join('') + '</div>' : '<p>' + U('noCopies') + '</p>') + '</div>';
-    if (p.cloud) h += codeCard(U('codeSpare'), U('codeNoteCloud'), '');
-    h += '<p class="small" style="text-align:center">' + U('version', { n: esc(VERSION) }) + ' · <button type="button" class="btn ghost" data-act="upd" style="min-height:44px;font-size:14px">' + U('checkUpd') + '</button></p>';
-    return h;
-  }
-  if (s.kind === 'paste') {
-    let h = sheetHead(U('paste')) + '<p class="small" style="margin:0">' + U('pasteNote') + '</p>'
-      + '<textarea class="text" id="inCode" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="' + CODE_PREFIX + '…">' + esc(s.data.text || '') + '</textarea>'
-      + '<button type="button" class="btn primary wide" data-act="readcode">' + U('readCode') + '</button>';
-    if (s.data.err) h += '<div class="fb no">' + esc(s.data.err) + '</div>';
-    const c = s.data.prof;
-    if (c) {
-      const ct = totals(c), stat = (x) => U('codeStat', { tasks: tasksWord(x.n), ok: x.ok, n: x.m });
-      const same = Object.values(DB.profiles).find((x) => x.name.toLowerCase() === c.name.toLowerCase());
-      const last = Object.keys(c.days).sort().pop();
-      h += '<div class="card"><h3>' + U('inCode', { name: esc(c.name) }) + '</h3><p>' + sentences(stat(ct), last && U('codeLast', { d: dayText(last) })) + '</p></div>';
-      if (same) {
-        h += '<div class="card"><h3>' + U('onDevice', { name: esc(same.name) }) + '</h3><p>' + sentences(stat(totals(same)), U('mergeNote')) + '</p></div>'
-          + '<button type="button" class="btn primary big wide" data-act="merge" data-id="' + same.id + '">' + U('mergeWith', { name: esc(same.name) }) + '</button>';
-      } else {
-        h += '<button type="button" class="btn primary big wide" data-act="addcode">' + U('addFrom', { name: esc(c.name) }) + '</button>';
-        if (p) h += '<button type="button" class="btn wide" data-act="merge" data-id="' + p.id + '">' + U('mergeCur', { name: esc(p.name) }) + '</button>';
-      }
-    }
-    return h;
-  }
-  if (s.kind === 'copy') {
-    return sheetHead(U('share')) + '<p class="small" style="margin:0">' + U('copyNote') + '</p><textarea class="text" id="outCode" readonly>' + esc(s.data.text) + '</textarea><button type="button" class="btn primary wide" data-act="copy">' + U('copy') + '</button>';
-  }
-  return '';
-}
-
-// ---------- облако ----------
-function cloudCard(p, data) {
-  const c = p.cloud;
-  let h = '<div class="card" id="cloud"><h3>' + U('cloud') + (c ? ' <span class="pill ' + (c.err ? 'b' : 'g') + '">' + U(c.err ? 'cloudBad' : 'cloudOn') + '</span>' : '') + '</h3>';
-  if (data.cloud) {
-    h += '<p>' + U('cloudAsk') + '</p>'
-      + '<div class="row" style="margin-top:10px"><input class="text" id="inCloud" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="ABCD-2345" value="' + esc(data.text || '') + '"' + (UI.linking ? ' disabled' : '') + ' style="flex:1">'
-      + '<button type="button" class="btn primary" data-act="cloudok"' + (UI.linking ? ' disabled' : '') + '>' + U(UI.linking ? 'checking' : 'connect') + '</button></div>'
-      + (data.err ? '<div class="fb no" style="margin-top:10px">' + esc(data.err) + '</div>' : '');
-  } else if (c) {
-    h += '<p>' + sentences(c.at ? U('savedAt', { d: whenText(c.at) }) : U('notSaved'), c.dirty && !c.err && U('autoSend'), U('sameCode')) + '</p>'
-      + (c.err ? '<div class="warn" style="margin-top:10px">' + esc(cloudErr(c.err)) + '</div>' : '')
-      + (data.showCode ? '<p style="margin-top:10px">' + U('myCode') + ' <b id="myCode">' + showCloudCode(c.code) + '</b></p>' : '')
-      + '<div class="next" style="margin-top:12px"><button type="button" class="btn wide" data-act="cloudnow">' + U('saveNow') + '</button></div>'
-      + '<div class="row" style="margin-top:8px;gap:0 10px">' + (data.showCode ? '' : '<button type="button" class="btn ghost" data-act="cloudshow">' + U('showCode') + '</button>')
-      + '<button type="button" class="btn ghost" data-act="cloudin">' + U('otherCode') + '</button><button type="button" class="btn ghost danger" data-act="cloudoff">' + U('disconnect') + '</button></div>';
-  } else {
-    h += '<p>' + U('cloudWhy') + '</p>'
-      + '<div class="next" style="margin-top:12px"><button type="button" class="btn wide" data-act="cloudin">' + U('enterCode') + '</button></div>';
-  }
-  return h + '</div>';
-}
-// окно «Ученик» открыто, и в нём ничего не вводят
-const meSheetIdle = () => !!UI.sheet && UI.sheet.kind === 'me' && !UI.sheet.data.add && !UI.sheet.data.rename && !UI.sheet.data.cloud;
-// пришёл ответ облака: обновить то, что на экране, но задание под пальцами не трогать
-cloudShown = (changed) => {
-  if (meSheetIdle()) refreshSheet();
-  if (changed && me() && !UI.view) { const y = window.scrollY; show(); window.scrollTo(0, y); }
+// окна: вид → содержимое; ACTS — что делают кнопки (data-act), ENTER — какую кнопку нажимает Enter в поле. Дополняют 41–46
+const SHEETS = {
+  copy: (p, d) => sheetHead(U('share')) + '<p class="small" style="margin:0">' + U('copyNote') + '</p><textarea class="text" id="outCode" readonly>' + esc(d.text) + '</textarea><button type="button" class="btn primary wide" data-act="copy">' + U('copy') + '</button>',
 };
-async function cloudConnect() {
-  const p = me(), data = UI.sheet.data;
-  if (UI.linking) return;
-  data.text = $('#inCloud').value; data.err = '';
-  UI.linking = true; refreshSheet();
-  let err = '';
-  try { err = await cloudLink(p, data.text); } finally { UI.linking = false; }
-  const here = UI.sheet && UI.sheet.data === data; // окно могли закрыть, пока шёл запрос
-  if (err) { if (here) { data.err = err; refreshSheet(); } else toast(err, 5000); return; }
-  if (here) { UI.sheet.data = {}; refreshSheet(); }
-  if (me() === p) cloudShown(true);
-  toast(U('cloudDone'), 3500);
+const ACTS = {}, ENTER = {};
+// back — кнопка «Назад» (data-act)
+const sheetHead = (title, back) => '<div class="sh-head">' + (back ? '<button type="button" class="sh-x" data-act="' + back + '" aria-label="' + U('back') + '">‹</button>' : '') + '<h2>' + title + '</h2><button type="button" class="sh-x" data-act="close" aria-label="' + U('closeX') + '">✕</button></div>';
+function sheetHtml() {
+  const s = UI.sheet;
+  return SHEETS[s.kind] ? SHEETS[s.kind](me(), s.data) : '';
 }
 
 // ---------- отправить прогресс ----------
@@ -431,6 +331,7 @@ function reportText(p) {
   const k = dayKey(), d = p.days[k];
   const t = totals(p);
   const lines = [APP.name + ' — ' + p.name], tasks = (n) => RU('tasksN', { n });
+  if (accOf(p)) lines.push(RU('accReport', { a: RU('acc' + accOf(p)) }));
   if (d && d.n) {
     lines.push('Сегодня, ' + dayRu(k) + ': ' + tasks(d.n) + ', верно ' + d.ok + ' (' + pct(d.ok, d.n) + '%), ' + Math.round(d.s / 60) + ' мин.');
     if (d.tp.length) lines.push('Темы: ' + d.tp.map((id) => topicRu(id) + (d.m.includes(id) ? ' (освоена)' : '')).join('; ') + '.');
@@ -439,7 +340,7 @@ function reportText(p) {
     lines.push('Сегодня заданий не было' + (last ? '; последнее занятие — ' + dayRu(last) : '') + '.');
   }
   lines.push('Всего освоено тем: ' + t.m + ' из ' + TOPICS.length + '.');
-  lines.push('', 'Код прогресса (вставить в приложении: кнопка «Ученик» → «Вставить код»):', packProfile(p));
+  lines.push('', 'Код прогресса (вставить в приложении: кнопка «Настройки» → «' + RU('setMove') + '»):', packProfile(p));
   return lines.join('\n');
 }
 async function shareProgress() {
@@ -453,7 +354,7 @@ async function shareProgress() {
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {
     let ta = $('#outCode');
-    if (!ta) { ta = document.createElement('textarea'); ta.className = 'text'; ta.value = text; $('#sheet').appendChild(ta); setTimeout(() => ta.remove(), 0); } // ссылка на приложение
+    if (!ta) { ta = document.createElement('textarea'); ta.className = 'text'; ta.value = text; (UI.sheet ? $('#sheet') : document.body).appendChild(ta); setTimeout(() => ta.remove(), 0); } // ссылка на приложение
     if (ta) { ta.focus(); ta.select(); try { return document.execCommand('copy'); } catch (e2) { return false; } }
     return false;
   }
@@ -481,8 +382,8 @@ function onClick(e) {
     else go({ view: null, task: null, answered: null });
     return;
   }
-  if (b.id === 'tMe') { openSheet('me'); return; }
-  if (b.id === 'tSet') { openSheet('settings'); return; }
+  if (b.id === 'tMe') { meOpen(); return; }
+  if (b.id === 'tSet') { setPage(''); return; }
   if (b.dataset.lang) { pickLang(b.dataset.which, b.dataset.lang); return; }
   if (b.dataset.tab) { if (UI.tab !== b.dataset.tab) go({ tab: b.dataset.tab, view: null }); return; }
   if (b.dataset.opt !== undefined) { answer(+b.dataset.opt); return; }
@@ -492,13 +393,8 @@ function onClick(e) {
   if (b.dataset.mk) { const k = b.dataset.mk; p.mix.k = p.mix.k.includes(k) ? p.mix.k.filter((x) => x !== k) : p.mix.k.concat(k); saveDb(); const y = window.scrollY; show(); window.scrollTo(0, y); return; }
   if (b.dataset.ml) { const l = +b.dataset.ml; p.mix.lv = p.mix.lv.includes(l) ? p.mix.lv.filter((x) => x !== l) : p.mix.lv.concat(l).sort(); saveDb(); const y = window.scrollY; show(); window.scrollTo(0, y); return; }
   if (b.dataset.themeSet) { store.set('theme', b.dataset.themeSet); applyTheme(b.dataset.themeSet); refreshSheet(); return; }
+  if (ACTS[act]) { ACTS[act](b, p); return; }
   switch (act) {
-    case 'langnext': case 'install': case 'settings': case 'doinstall': case 'copylink': setupAct(act, b); return;
-    case 'start': {
-      const name = ($('#inName').value || '').trim();
-      if (!name) { toast(U('typeName')); $('#inName').focus(); return; }
-      addProfile(name); go({ tab: 'prog', view: null }); return;
-    }
     case 'next': nextStep(); return;
     case 'goto': UI.topic = +b.dataset.id; UI.recent = []; newTask(); go(); return;
     case 'back': go({ view: null, task: null, answered: null, mixRes: null }); return;
@@ -507,58 +403,18 @@ function onClick(e) {
     case 'mixgo': if (mixDone(p.run)) { finishMix(); return; } UI.view = 'mixrun'; newTask(); go(); return;
     case 'mixdrop': finishMix(); return;
     case 'share': shareProgress(); return;
-    case 'paste': openSheet('paste'); setTimeout(() => { const t = $('#inCode'); if (t) t.focus(); }, 50); return;
     case 'close': closeSheet(); return;
     case 'copy': copyText(UI.sheet.data.text).then((ok) => toast(U(ok ? 'copied' : 'copyFail'))); return;
-    case 'readcode': {
-      const text = $('#inCode').value;
-      try { UI.sheet.data = { text, prof: unpackCode(text) }; } catch (err) { UI.sheet.data = { text, err: err.message }; }
-      refreshSheet(); return;
-    }
-    case 'addcode': {
-      const c = UI.sheet.data.prof;
-      if (me()) backup('перед загрузкой кода');
-      c.id = newProfile(c.name).id; c.imp = true;
-      DB.profiles[c.id] = c; DB.cur = c.id; saveDb();
-      closeSheet(); go({ view: null, tab: 'prog' }); toast(U('added', { name: c.name })); return;
-    }
-    case 'merge': {
-      const c = UI.sheet.data.prof, dst = DB.profiles[b.dataset.id];
-      backup('перед загрузкой кода');
-      mergeProfile(dst, c); cloudPaste(dst, c); DB.cur = dst.id; saveDb();
-      if (dst.cloud) cloudSync(dst);
-      closeSheet(); go({ view: null, tab: 'prog' }); toast(U('merged')); return;
-    }
-    case 'switch': if (b.dataset.id !== DB.cur) { DB.cur = b.dataset.id; saveDb(); closeSheet(); go({ view: null, tab: 'prog' }); toast(U('nowIs', { name: me().name })); cloudSync(me()); } return;
-    case 'add': UI.sheet.data = { add: true }; refreshSheet(); setTimeout(() => $('#inNew') && $('#inNew').focus(), 30); return;
-    case 'addok': { const n = ($('#inNew').value || '').trim(); if (!n) return; addProfile(n); closeSheet(); go({ view: null, tab: 'prog' }); toast(U('added', { name: n })); return; }
-    case 'rename': UI.sheet.data = { rename: true }; refreshSheet(); setTimeout(() => $('#inRen') && $('#inRen').focus(), 30); return;
-    case 'renok': { const n = ($('#inRen').value || '').trim(); if (!n) return; p.name = n.slice(0, 40); saveDb(); UI.sheet.data = {}; refreshSheet(); show(); return; }
-    case 'restore': {
-      const bak = store.get('bak', [])[+b.dataset.i];
-      if (!bak || !confirm(sentences(U('confirmRestore', { d: dateText(bak.at) }), Object.values(DB.profiles).some((x) => x.cloud) && U('confirmRestoreCloud')))) return;
-      backup('перед возвратом копии');
-      const was = DB.profiles;
-      store.set('db', bak.db); loadDb(); cloudAfterRestore(was); saveDb(); cloudAll('force'); closeSheet(); go({ view: null, tab: 'prog' }); toast(U('restored')); return;
-    }
-    case 'cloudin': UI.sheet.data = { cloud: true }; refreshSheet(); setTimeout(() => $('#inCloud') && $('#inCloud').focus(), 30); return;
-    case 'cloudok': cloudConnect(); return;
-    case 'cloudshow': UI.sheet.data = { showCode: true }; refreshSheet(); return;
-    case 'cloudnow': cloudSync(p, 'force').then(() => { if (p.cloud) toast(p.cloud.err ? cloudErr(p.cloud.err) : U(p.cloud.dirty ? 'sending' : 'savedCloud'), p.cloud.err ? 5000 : 2600); }); return;
-    case 'cloudoff':
-      if (!confirm(U('confirmOff', { name: p.name }))) return;
-      cloudDrop(p); saveDb(); refreshSheet(); return;
-    case 'upd': updManual(); return;
   }
 }
 function onKey(e) {
   if (UI.sheet) {
-    if (e.key === 'Escape') { if (!setupFull(UI.sheet)) closeSheet(); }
-    else if (e.key === 'Enter' && e.target.id === 'inCloud') { e.preventDefault(); cloudConnect(); }
+    if (e.key === 'Escape') closeSheet();
+    else if (e.key === 'Enter' && ENTER[e.target.id]) { e.preventDefault(); $('#sheet [data-act="' + ENTER[e.target.id] + '"]').click(); }
     return;
   }
   const a = document.activeElement;
-  if (a && a.matches('input, textarea')) { if (e.key === 'Enter' && a.id === 'inName') { e.preventDefault(); $('[data-act="start"]').click(); } return; }
+  if (a && a.matches('input, textarea')) { if (e.key === 'Enter' && ENTER[a.id]) { e.preventDefault(); $('[data-act="' + ENTER[a.id] + '"]').click(); } return; }
   if (UI.view === 'topic' || UI.view === 'mixrun') {
     if (e.repeat && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return; } // клавишу держат: ответ и «Дальше» — разные нажатия
     if (!UI.answered && /^[1-6]$/.test(e.key)) { answer(+e.key - 1); e.preventDefault(); }

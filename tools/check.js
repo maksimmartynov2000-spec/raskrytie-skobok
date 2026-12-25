@@ -1,9 +1,10 @@
 // Проверка приложения в браузере: вид на телефонах и планшетах (обе ориентации, светлая и тёмная тема),
 // все экраны (первое открытие, программа, тема, ответ, освоение, микс, итог, окна), код прогресса, заставка;
-// список файлов в sw.js, номер версии, старые сохранения, обновление в фоне, стёртая копия, переход с версий 6 и 8, работа без интернета;
-// языки: тексты нынешних учеников те же, 49 пар, первый запуск, смена языка, установка, вид.
+// список файлов в sw.js, номер версии, старые сохранения, обновление в фоне, стёртая копия, переход с версий 6, 8 и 9, работа без интернета;
+// языки: тексты нынешних учеников те же, 49 пар, первый запуск, смена языка, установка, вид;
+// вход, аккаунты, окна «Ученик» и «Настройки» (разделы «аккаунты: …»), тексты как в версии 9.
 // Скриншоты — в .work/check/ (посмотреть глазами). Нужен Playwright.
-// Запуск: node tools/check.js            всё (разделы идут одновременно, около минуты)
+// Запуск: node tools/check.js            всё (разделы идут одновременно, 1,5–2 минуты)
 //         node tools/check.js quick      вид — только iPhone 15 и iPad Pro 11
 //         node tools/check.js обновление только разделы, в названии которых есть это слово
 //         -v — показать и то, что прошло
@@ -19,12 +20,13 @@ const WORK = path.join(ROOT, '.work', 'check');
 const ARGS = process.argv.slice(2);
 const QUICK = ARGS.includes('quick'), VERBOSE = ARGS.includes('-v');
 const ONLY = ARGS.filter((a) => a !== 'quick' && a !== '-v');
-const PARALLEL = 11; // разделов одновременно: почти всё время уходит на ожидание заставки
+const PARALLEL = 14; // разделов одновременно: почти всё время уходит на ожидание заставки
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
 
 // Что лежит в репозитории, но самому приложению не нужно. Всё остальное должно быть в списке FILES в sw.js.
 const NOT_SITE = [/^sw\.js$/, /^tools\//, /^tests\//, /^src\//, /(^|\/)\./, /\.md$/i, /^LICENSE/i, /^CNAME$/];
+const V9 = 'a94b50b'; // коммит с версией 9: последняя без аккаунтов и входа по коду
 const V8 = 'edb9006'; // коммит с версией 8: последняя до выбора языков
 const V6 = '82114b4'; // коммит с версией 6 — у учеников на устройствах стоит она
 
@@ -68,6 +70,8 @@ const DEVICES = [
 ];
 const SYNC = process.env.SYNC, CODES = (process.env.CODES || 'ABCD2345,EFGH6789,WXYZ2345').split(','); // коды вымышленные
 const SYNC_URL = (PAGE.match(/const CLOUD_URL = '([^']+)'/) || [])[1];
+const SYNC_ANY = SYNC_URL.replace(/sync$/, '*'), isList = (u) => /\/accounts$/.test(u); // /v1/sync и /v1/accounts
+const ask = async (sync, url, text) => { if (!SYNC) return sync.handle(text, isList(url)); const x = await fetch(isList(url) ? SYNC.replace(/sync$/, 'accounts') : SYNC, { method: 'POST', body: text, headers: { Origin: 'https://example.test', 'Content-Type': 'text/plain' } }); return { status: x.status, json: await x.json() }; };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // название в одну строку, сцена по центру, «Коснитесь, чтобы начать» на неё не налезает
@@ -105,6 +109,7 @@ async function splashOk(ok, page, L, w, h) {
 }
 
 async function layoutOk(ok, page, label, w) {
+  await page.evaluate(() => { const s = document.getElementById('sheet'); return s && Promise.all(s.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => {}); }); // окно выехало: на ходу размеры дробные
   const r = await page.evaluate(() => {
     const sw = document.documentElement.scrollWidth;
     const small = [...document.querySelectorAll('body *')].filter((el) => {
@@ -125,6 +130,10 @@ async function layoutOk(ok, page, label, w) {
   ok(r.inputs === 0, `${label}: поля ввода не мельче 16px`);
 }
 
+// «Настройки» → «Дополнительно» → страница: code, move, copies, add
+const openSet = async (page, name) => { if (await page.isVisible('#sheet')) await page.click('#sheet [data-act="close"]'); await page.click('#tSet'); if (name) await page.click(`[data-act="setpage"][data-page="${name}"]`); };
+const openPaste = async (page) => { await openSet(page, 'move'); await page.click('[data-act="paste"]'); };
+
 // ---------- общее для проверок обновления ----------
 const build = (page) => page.evaluate(() => window.__upd.build);
 const found = (page) => page.evaluate(() => window.__upd.found);
@@ -133,6 +142,12 @@ const caches_ = (page) => page.evaluate(async () => (await caches.keys()).sort()
 const check = (page) => page.evaluate(() => window.__upd.check());
 const till = (page, key, v) => page.waitForFunction(([k, v]) => window.__upd && window.__upd[k] === v, [key, v], { timeout: 8000 }).then(() => true, () => false);
 const noSplash = (page) => page.waitForFunction(() => window.__app.splashGone() && !document.getElementById('splash'), null, { timeout: 20000 });
+// заставку пропускаем касанием, как при втором запуске за день (первый проверяют разделы «заставка» и «вид»)
+const openFast = async (T, page) => {
+  await page.addInitScript(() => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); localStorage.setItem('alg:splashDay', JSON.stringify(d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()))); });
+  await page.goto(T.origin + '/'); await skipSplash(page);
+};
+const skipSplash = async (page) => { await page.waitForFunction(() => window.__app.splashGone() || document.getElementById('splash').classList.contains('tap'), null, { timeout: 15000 }); if (await page.evaluate(() => !window.__app.splashGone())) await page.mouse.click(100, 100); await page.waitForFunction(() => !document.getElementById('splash')); };
 const setVis = (page, state) => page.evaluate((s) => {
   Object.defineProperty(document, 'visibilityState', { get: () => s, configurable: true });
   document.dispatchEvent(new Event('visibilitychange'));
@@ -201,6 +216,7 @@ for (const [name, w, h] of QUICK ? DEVICES.slice(0, 2) : DEVICES) {
       await shot('0splash');
       await page.waitForFunction(() => !document.getElementById('splash'), null, { timeout: 20000 });
       await layoutOk(ok, page, L + ' старт', w); await shot('0start');
+      await page.click('[data-act="nocode"]'); await still(page); await layoutOk(ok, page, L + ' имя', w); await shot('0name');
       await page.fill('#inName', 'Аня');
       await page.click('[data-act="start"]');
       await page.waitForTimeout(100);
@@ -238,6 +254,9 @@ for (const [name, w, h] of QUICK ? DEVICES.slice(0, 2) : DEVICES) {
       await page.click('#tMe'); await page.waitForTimeout(50);
       await layoutOk(ok, page, L + ' ученик', w); await shot('4me');
       await page.click('[data-act="close"]');
+      await openSet(page); await layoutOk(ok, page, L + ' настройки', w); await shot('4set');
+      for (const s of ['code', 'move', 'copies', 'add']) { await openSet(page, s); await layoutOk(ok, page, `${L} настройки ${s}`, w); await shot('4set-' + s); }
+      await page.click('[data-act="close"]');
       // микс
       await page.click('.tab[data-tab="mix"]');
       await layoutOk(ok, page, L + ' микс', w); await shot('5mix', true);
@@ -265,7 +284,7 @@ section('сохранение и код прогресса', async (T, browser, 
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   await page.goto(url);
-  await page.fill('#inName', 'Петя'); await page.click('[data-act="start"]');
+  await page.click('[data-act="nocode"]'); await page.fill('#inName', 'Петя'); await page.click('[data-act="start"]');
   await page.click('.trow[data-topic="1"]');
   for (let i = 0; i < 3; i++) { await page.click('.opt[data-opt="0"]'); await page.click('#bNext'); }
   await page.reload();
@@ -279,9 +298,9 @@ section('сохранение и код прогресса', async (T, browser, 
   ok(text.length < 4096, `текст помещается в сообщение Telegram (${text.length} < 4096)`);
   await page.click('[data-act="close"]');
   // добавить ученика и вставить код Пети — объединение с тем же именем
-  await page.click('#tMe'); await page.click('[data-act="add"]'); await page.fill('#inNew', 'Маша'); await page.click('[data-act="addok"]');
+  await openSet(page, 'add'); await page.fill('#inNew', 'Маша'); await page.click('[data-act="addok"]');
   ok(await page.evaluate(() => window.__app.me().name) === 'Маша', 'добавлен второй ученик');
-  await page.click('#tMe'); await page.click('[data-act="paste"]');
+  await openPaste(page);
   await page.fill('#inCode', 'вот мой код: ' + text.match(/ALG1\.[A-Za-z0-9_-]+/)[0] + ' спасибо');
   await page.click('[data-act="readcode"]');
   ok(await page.isVisible('[data-act="merge"]'), 'код прочитан, предложено объединить с Петей');
@@ -291,7 +310,7 @@ section('сохранение и код прогресса', async (T, browser, 
   ok(await page.evaluate(() => Object.keys(window.__app.db().profiles).length === 2), 'на устройстве два ученика');
   ok(await page.evaluate(() => JSON.parse(localStorage.getItem('alg:bak')).length >= 1), 'перед загрузкой кода сделана копия');
   // испорченный код
-  await page.click('#tMe'); await page.click('[data-act="paste"]');
+  await openPaste(page);
   await page.fill('#inCode', text.match(/ALG1\.[A-Za-z0-9_-]+/)[0].slice(0, -3) + 'AAA');
   await page.click('[data-act="readcode"]');
   ok(await page.isVisible('.sheet .fb.no'), 'испорченный код — понятная ошибка');
@@ -482,7 +501,10 @@ section('обновление: свой экран', async (T, browser, ok) => {
   await vis(page, 'visible'); await noSplash(page);
   await setVis(page, 'hidden');
   ok(await till(page, 'build', V(n)), 'заставка кончилась, свернули — обновилось');
-  ok(await page.isVisible('#inName'), 'первый экран на месте');
+  ok(await page.isVisible('#inLogin'), 'первый экран на месте');
+  await page.fill('#inLogin', 'abcd'); await page.click('#tSet'); await page.evaluate(() => { window.__same = true; });
+  ok(await update(T, page, '/', ++n) && await page.isVisible('#sheet .langs') && await page.inputValue('#inLogin') === 'abcd', 'обновилось посреди входа: набранный код и открытые «Настройки» на месте');
+  await page.click('#sheet [data-act="close"]'); await page.click('[data-act="nocode"]');
   await page.fill('#inName', 'Оля');
   await page.click('[data-act="start"]');
   await page.evaluate(() => window.scrollTo(0, 500));
@@ -511,14 +533,16 @@ section('обновление: свой экран', async (T, browser, ok) => {
   await next('итог микса', async () => { ok(await page.isVisible('.score') && await page.evaluate(() => window.__app.me().mixes.length === 1), 'микс записан один раз'); });
   await page.click('[data-act="back"]');
   // окна
-  await page.click('#tMe');
+  await openSet(page);
   ok(new RegExp('Версия ' + VER + '(?![\\d·.-])').test(await page.textContent('#sheet')), `человек видит «Версия ${VER}»`);
   await page.click('[data-act="upd"]');
   await page.waitForFunction(() => !document.getElementById('toast').hidden);
   ok(await page.textContent('#toast') === 'Это последняя версия', '«проверить обновление»: последняя версия');
   await page.waitForFunction(() => document.getElementById('toast').hidden, null, { timeout: 6000 });
-  await next('окно «Ученик»', async () => { ok(await page.isVisible('#sheet [data-act="share"]'), 'окно «Ученик» открыто снова'); });
-  await page.click('[data-act="paste"]');
+  await next('настройки', async () => { ok(await page.isVisible('#sheet [data-act="upd"]'), '«Настройки» открыты снова'); });
+  await openSet(page, 'copies'); await next('страница настроек', async () => { ok(await page.isVisible('#sheet [data-act="restore"], #sheet [data-act="setback"]') && /Вернуть копию/.test(await page.textContent('#sheet h2')), 'та же страница «Настроек» открыта снова'); });
+  await page.click('[data-act="close"]'); await page.click('#tMe'); await next('окно «Ученик»', async () => { ok(await page.isVisible('#sheet [data-act="rename"]'), 'окно «Ученик» открыто снова'); });
+  await openPaste(page);
   await page.waitForTimeout(100);
   await page.fill('#inCode', 'ALG1.начал');
   await page.evaluate(() => document.activeElement.blur());
@@ -582,47 +606,53 @@ section('облако', async (T, browser, ok) => {
   const sent = [];
   const device = async (w, h, opt) => {
     const ctx = await browser.newContext(Object.assign({ viewport: { width: w, height: h }, serviceWorkers: 'block' }, opt));
-    await ctx.route(SYNC_URL, async (route) => {
+    await ctx.route(SYNC_ANY, async (route) => {
       if (!net) { await route.abort(); return; }
       if (hang) { hang = false; return; } // запрос завис: ответа не будет
       const text = route.request().postData(); sent.push(text);
-      let r;
-      if (SYNC) { const x = await fetch(SYNC, { method: 'POST', body: text, headers: { Origin: 'https://example.test', 'Content-Type': 'text/plain' } }); r = { status: x.status, json: await x.json() }; } else r = sync.handle(text);
+      const r = await ask(sync, route.request().url(), text);
       await route.fulfill({ status: r.status, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify(r.json) }).catch(() => {}); // страница могла закрыться
     });
     const page = await ctx.newPage();
     page.errs = []; page.on('pageerror', (e) => page.errs.push(String(e)));
     page.on('dialog', (d) => d.accept());
-    await page.goto(T.origin + '/'); await noSplash(page);
+    await openFast(T, page);
     return page;
   };
-  const start = async (page, name) => { await page.fill('#inName', name); await page.click('[data-act="start"]'); };
+  const start = async (page, name) => { await page.click('[data-act="nocode"]'); await page.fill('#inName', name); await page.click('[data-act="start"]'); };
   const solve = async (page, topic, k) => {
-    await page.click(`.trow[data-topic="${topic}"]`);
-    for (let i = 0; i < k; i++) { const j = await page.evaluate(() => window.__app.ui.task.opts.findIndex((x) => x.ok)); await page.click(`.opt[data-opt="${j}"]`); if (i < k - 1) await page.click('#bNext'); }
+    await page.click(`.trow[data-topic="${topic}"]`); await page.waitForTimeout(360); // защита от второго касания
+    for (let i = 0; i < k; i++) { const j = await page.evaluate(() => window.__app.ui.task.opts.findIndex((x) => x.ok)); await page.click(`.opt[data-opt="${j}"]`); if (i < k - 1) { await page.click('#bNext'); await page.waitForTimeout(360); } }
     await page.click('#abBack');
   };
   const n = (page) => page.evaluate(() => { const p = window.__app.me(); return Object.values(p.topics).reduce((a, r) => a + r.n, 0); });
-  const connect = async (page, code) => {
+  const connect = async (page, code, acc = 3) => { // acc — какой аккаунт выбрать; без него проверки ниже — про «Самостоятельно», как до версии 10
     if (!await page.isVisible('#sheet')) await page.click('#tMe');
-    if (!await page.isVisible('#inCloud')) await page.click('[data-act="cloudin"]');
+    if (!await page.isVisible('#inCloud')) { await openSet(page, 'code'); await page.click('[data-act="codeother"]'); }
     await page.fill('#inCloud', code); await page.press('#inCloud', 'Enter');
-    await page.waitForFunction(() => !window.__app.ui.linking, null, { timeout: 25000 });
+    const idle = () => page.waitForFunction(() => !window.__app.ui.linking, null, { timeout: 25000 });
+    await idle();
+    if (!await page.isVisible('.accs')) return;
+    await page.click(`[data-acc="${acc}"]`); await idle();
+    if (await page.isVisible('[data-act="accgo"]')) { await page.click('[data-act="accgo"]'); await idle(); }
+    if (await page.isVisible('#sheet .accs')) return; // отказ — на том же экране
+    if (await page.isVisible('#sheet')) await close(page); // «есть ещё прогресс» — не сейчас
+    await page.click('#tMe');
   };
   const err = (page) => page.textContent('#cloud .fb.no').catch(() => '');
   const close = (page) => page.click('[data-act="close"]');
   const saved = (page) => page.waitForFunction(() => { const c = window.__app.me().cloud; return c && !c.dirty && !c.err; }, null, { timeout: 15000 }).then(() => true, () => false);
+
+  const cards = (page) => page.evaluate(() => [...document.querySelectorAll('#sheet .card h3')].map((x) => x.textContent.trim()));
 
   const [a, b] = await Promise.all([device(393, 852, { hasTouch: true }), device(834, 1194, { colorScheme: 'dark' })]);
   const shot = async (page, name) => { await page.evaluate(() => { const c = document.getElementById('cloud'); if (c) c.scrollIntoView({ block: 'center' }); }); await layoutOk(ok, page, 'облако ' + name, page.viewportSize().width); await page.screenshot({ path: path.join(WORK, `cloud-${name}.png`) }); };
   await start(a, 'Аня'); await solve(a, 1, 3);
   ok(sent.length === 0, 'без личного кода на сервер ничего не уходит');
   await a.click('#tMe'); await shot(a, 'нет');
-  const cards = (page) => page.evaluate(() => [...document.querySelectorAll('#sheet .card h3')].map((x) => x.textContent));
-  const top = await cards(a);
-  ok(top[0] === 'Прогресс' && top[1] === 'Облако' && !top.includes('Запасной код') && await a.isVisible('#codes .btn.primary[data-act="share"]'), 'без личного кода «Прогресс» с кодами — наверху, как раньше: ' + top.join(', '));
+  ok(eq(await cards(a), ['Личный код']) && await a.locator('#sheet [data-act="share"]').count() === 0, 'без кода в окне только имя, числа и «Личный код»');
   await connect(a, 'ABC'); ok(/8 букв и цифр/.test(await err(a)), 'короткий код — понятная ошибка');
-  ok(await a.evaluate(() => window.__app.busy()), 'открыто поле кода — обновление ждёт');
+  ok(await a.evaluate(() => window.__app.busy()), 'код набран — обновление ждёт');
   await connect(a, WRONG); ok(/Такого личного кода нет/.test(await err(a)), 'неизвестный код — понятная ошибка');
   ok(await a.inputValue('#inCloud') === WRONG, 'введённое на месте'); await shot(a, 'ошибка');
   net = false; await connect(a, CODE); ok(/Нет связи/.test(await err(a)) && await a.evaluate(() => !window.__app.me().cloud), 'нет связи — код не сохранён'); net = true;
@@ -630,11 +660,8 @@ section('облако', async (T, browser, ok) => {
   await connect(a, ' ' + CODE.toLowerCase().replace(/(.{4})/, '$1-') + ' ');
   ok(await a.evaluate((c) => window.__app.me().cloud && window.__app.me().cloud.code === c, CODE) && await n(a) === 3, 'код принят со второй попытки (первый запрос завис), прогресс на месте');
   await shot(a, 'подключено');
-  const low = await cards(a);
-  ok(/^Облако/.test(low[0]) && low[low.length - 1] === 'Запасной код' && !low.includes('Прогресс'), 'подключён — «Запасной код» внизу окна: ' + low.join(', '));
-  ok(await a.evaluate(() => document.querySelectorAll('#sheet [data-act="share"], #sheet [data-act="paste"]').length === 2 && document.querySelectorAll('#codes [data-act="share"], #codes [data-act="paste"]').length === 2), 'обе кнопки — только там');
-  await a.evaluate(() => document.getElementById('codes').scrollIntoView({ block: 'end' })); await a.screenshot({ path: path.join(WORK, 'cloud-запасной.png') });
-  await a.click('[data-act="cloudshow"]'); await shot(a, 'код');
+  ok(eq(await cards(a), ['Аккаунт']) && await a.textContent('#cloudLine') === 'Сохранено в облаке', 'подключён: имя, числа, аккаунты и строка «Сохранено в облаке»');
+  await openSet(a, 'code'); ok(await a.locator('#myCode').count() === 0, 'код сразу не виден'); await a.click('[data-act="codeshow"]'); await a.screenshot({ path: path.join(WORK, 'cloud-код.png') });
   ok((await a.textContent('#myCode')).replace('-', '') === CODE, 'код можно посмотреть');
   await close(a);
 
@@ -649,13 +676,13 @@ section('облако', async (T, browser, ok) => {
   // без связи
   net = false;
   await solve(a, 3, 2); let was = await n(a);
-  await a.click('#tMe'); await a.click('[data-act="cloudnow"]');
+  await a.click('#tMe');
   await a.waitForFunction(() => !!window.__app.me().cloud.err);
-  ok(await n(a) === was && /отправится сам/.test(await a.textContent('#cloud .warn')), 'без связи прогресс на устройстве, об этом сказано'); await shot(a, 'без-связи');
+  ok(await n(a) === was && await a.textContent('#cloudLine') === 'Сохранится, когда будет интернет', 'без связи прогресс на устройстве, об этом сказано'); await shot(a, 'без-связи');
   await a.reload(); await noSplash(a); ok(await n(a) === was, 'перезагрузка без связи — прогресс на месте');
   net = true; await a.evaluate(() => window.dispatchEvent(new Event('online')));
   ok(await saved(a), 'связь появилась — отправилось само');
-  await b.click('#tMe'); await b.click('[data-act="cloudnow"]'); await saved(b);
+  await b.click('#tMe'); await saved(b);
   await b.waitForFunction((k) => Object.values(window.__app.me().topics).reduce((s, r) => s + r.n, 0) === k, was, { timeout: 8000 }).catch(() => {});
   ok(await n(b) === was, `итог на устройствах один: ${was} (${await n(b)})`); await close(b);
   // задание под пальцами не меняется, когда приходит ответ
@@ -667,37 +694,37 @@ section('облако', async (T, browser, ok) => {
   await a.evaluate(() => { navigator.share = undefined; }); await a.click('[data-act="share"]');
   const text = await a.inputValue('#outCode'); await close(a);
   ok(/ALG1\./.test(text) && !text.includes(CODE), 'отчёт с кодом ALG1 на месте, личного кода в нём нет');
-  await b.click('#tMe'); await b.click('[data-act="paste"]'); await b.fill('#inCode', text); await b.click('[data-act="readcode"]'); await b.click('[data-act="merge"]');
+  await openPaste(b); await b.fill('#inCode', text); await b.click('[data-act="readcode"]'); await b.click('[data-act="merge"]');
   ok(await saved(b) && await n(b) === was, 'вставили код ALG1 в подключённый профиль — не удвоилось');
   // второй ученик на том же устройстве
-  await a.click('#tMe'); await a.click('[data-act="add"]'); await a.fill('#inNew', 'Ваня'); await a.click('[data-act="addok"]');
-  await connect(a, CODE); ok(/уже у ученика «Аня»/.test(await err(a)), 'тот же код второму ученику нельзя');
+  await openSet(a, 'add'); await a.fill('#inNew', 'Ваня'); await a.click('[data-act="addok"]');
+  await connect(a, CODE); ok(/«Самостоятельно» этого кода уже открыт.*«Аня»/.test(await a.textContent('#sheet .fb.no')), 'тот же код и тот же аккаунт второму ученику нельзя'); await close(a);
   await connect(a, CODE2); ok(await n(a) === 0 && await a.evaluate(() => !!window.__app.me().cloud), 'у второго свой код и свой прогресс'); await close(a);
   await solve(a, 5, 1); await a.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await saved(a);
   // микс: разделы и уровни доходят до другого устройства
-  await a.click('#tMe'); await a.click('#sheet [data-act="switch"]:not(:has(.pill))');
+  await a.click('#tMe'); await a.click('#others [data-act="switch"]');
   await a.click('.tab[data-tab="mix"]'); await a.click('[data-mk="e"]'); await a.click('[data-ml="1"]');
   for (let i = 0; i < 3; i++) await a.click('[data-act="mixn"][data-d="-5"]');
   await a.click('[data-act="mixstart"]');
   for (let i = 0; i < 5; i++) { await a.click('.opt[data-opt="0"]'); await a.click('#bNext'); }
   was += 5; ok(await saved(a), 'микс отправлен');
-  ok(sent.some((t) => t.includes(CODE) && JSON.parse(t).own.x.some((r) => r[1] === 5 && r[3] === 6 + 16 * 5)), 'в четвёртом числе — уровни + 16 × разделы');
+  ok(sent.some((t) => t.includes(CODE) && (JSON.parse(t).own || { x: [] }).x.some((r) => r[1] === 5 && r[3] === 6 + 16 * 5)), 'в четвёртом числе — уровни + 16 × разделы');
   await a.click('[data-act="back"]'); await a.click('.tab[data-tab="prog"]');
   await setVis(b, 'hidden'); await setVis(b, 'visible');
   await b.waitForFunction(() => window.__app.me().mixes.length === 1, null, { timeout: 8000 }).catch(() => {});
   ok(eq(await b.evaluate(() => window.__app.me().mixes.map((x) => [x.n, x.k, x.lv])), [[5, ['c', 'f'], [2, 3]]]), 'на втором устройстве микс с теми же разделами и уровнями');
-  await a.click('#tMe'); await a.click('#sheet [data-act="switch"]:not(:has(.pill))');
+  await a.click('#tMe'); await a.click('#others [data-act="switch"]');
   // копия: вернули — новые ответы считаются
-  await a.click('#tMe'); await a.click('#sheet [data-act="switch"]:not(:has(.pill))');
-  await a.click('#tMe'); await a.click('#sheet [data-act="restore"]');
+  await a.click('#tMe'); await a.click('#sheet [data-act="switch"]');
+  await openSet(a, 'copies'); await a.click('#sheet [data-act="restore"]');
   await a.waitForTimeout(500); ok(await saved(a), 'копию вернули — профиль подключён');
-  if (await a.evaluate(() => window.__app.me().name) !== 'Аня') { await a.click('#tMe'); await a.click('#sheet [data-act="switch"]:not(:has(.pill))'); await saved(a); }
+  if (await a.evaluate(() => window.__app.me().name) !== 'Аня') { await a.click('#tMe'); await a.click('#sheet [data-act="switch"]'); await saved(a); }
   ok(await n(a) === was, `после возврата копии прогресс из облака вернулся (${await n(a)})`);
   await solve(a, 6, 2); await setVis(a, 'hidden'); await saved(a); await setVis(a, 'visible');
   await setVis(b, 'hidden'); await setVis(b, 'visible'); await b.waitForTimeout(700);
   ok(await n(a) === was + 2 && await n(b) === was + 2, `новые ответы после копии дошли (${await n(a)}, ${await n(b)})`);
   // отключение
-  await a.click('#tMe'); await a.click('[data-act="cloudoff"]');
+  await openSet(a, 'code'); await a.click('[data-act="codeoffask"]'); ok((await a.textContent('#sheet')).replace('-', '').includes(CODE), 'перед отключением показан код, чтобы не потерять'); await a.click('[data-act="codeoff"]');
   ok(await a.evaluate(() => !window.__app.me().cloud) && await n(a) === was + 2, 'отключили — прогресс остался'); await close(a);
   const k = sent.length; await solve(a, 7, 1); await setVis(a, 'hidden'); await a.waitForTimeout(300); await setVis(a, 'visible');
   ok(!sent.slice(k).some((t) => t.includes(CODE)), 'после отключения ничего не уходит');
@@ -713,15 +740,319 @@ for (const [w, h] of [[360, 640], [852, 393]]) {
     const S = JSON.parse(fs.readFileSync(path.join(__dirname, 'saves.json'), 'utf8')).find((x) => /облаку/.test(x['что']))['данные'].db;
     await ctx.addInitScript((d) => localStorage.setItem('alg:db', JSON.stringify(d)), S);
     const page = await ctx.newPage();
-    await page.goto(T.origin + '/'); await noSplash(page);
-    await page.click('#tMe'); await page.waitForTimeout(300);
-    for (const s of ['cloudshow', 'cloudin']) {
-      await page.click(`[data-act="${s}"]`); await page.waitForTimeout(100);
+    await openFast(T, page);
+    for (const s of ['codeshow', 'codeother', 'codeoffask']) {
+      await openSet(page, 'code'); await page.click(`[data-act="${s}"]`); await page.waitForTimeout(100);
       await layoutOk(ok, page, `облако ${w}×${h} ${s}`, w);
-      await page.evaluate(() => document.getElementById('cloud').scrollIntoView({ block: 'center' }));
       await page.screenshot({ path: path.join(WORK, `cloud-${w}-${s}.png`) });
     }
     await ctx.close();
+  });
+}
+
+// Аккаунты: три на один код. Всё — на подставном сервере; прежний сервер — sync.old
+const accPage = async (T, browser, sync, opt, st = {}) => {
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' }, opt));
+  await ctx.route(SYNC_ANY, async (route) => {
+    const url = route.request().url(), text = route.request().postData(); (st.sent = st.sent || []).push([isList(url), text]);
+    if (st.net === false) { await route.abort(); return; }
+    const r = await ask(sync, url, text);
+    if (st.slow) await new Promise((f) => setTimeout(f, st.slow));
+    await route.fulfill({ status: r.status, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify(r.json) }).catch(() => {});
+  });
+  const page = await ctx.newPage(); page.st = st;
+  page.errs = []; page.on('pageerror', (e) => page.errs.push(String(e))); page.on('dialog', (d) => d.accept());
+  await openFast(T, page);
+  page.start = async (name) => { if (await page.isVisible('[data-act="nocode"]')) await page.click('[data-act="nocode"]'); await page.fill('#inName', name); await page.click('[data-act="start"]'); };
+  page.solve = async (topic, k) => {
+    await page.click(`.trow[data-topic="${topic}"]`); await page.waitForTimeout(360);
+    for (let i = 0; i < k; i++) { const j = await page.evaluate(() => window.__app.ui.task.opts.findIndex((x) => x.ok)); await page.click(`.opt[data-opt="${j}"]`); if (i < k - 1) { await page.click('#bNext'); await page.waitForTimeout(360); } }
+    await page.click('#abBack');
+  };
+  page.idle = () => page.waitForFunction(() => !window.__app.ui.linking, null, { timeout: 40000 });
+  page.code = async (c) => { if (!await page.isVisible('#inCloud')) { if (await page.isVisible('#sheet')) await page.click('#sheet [data-act="close"]'); await page.click('#tMe'); if (await page.isVisible('[data-act="cloudin"]')) await page.click('[data-act="cloudin"]'); /* версии до 8-й */ } await page.fill('#inCloud', c); await page.press('#inCloud', 'Enter'); await page.idle(); };
+  page.pick = async (a) => { await page.click(`[data-acc="${a}"]`); await page.idle(); };
+  // касание строки аккаунта в окне «Ученик»
+  page.sw = async (a) => { if (!await page.isVisible('#sheet')) await page.click('#tMe'); await page.click(`[data-act="meacc"][data-acc="${a}"]`); await page.waitForFunction(() => !window.__app.waiting(), null, { timeout: 40000 }); };
+  page.rows = () => page.evaluate(() => [...document.querySelectorAll('[data-act="meacc"]')].map((b) => [...b.children].map((x) => x.textContent).join(': ')).join(' | '));
+  page.act = async (a) => { await page.click(`#sheet [data-act="${a}"]`); await page.idle(); };
+  page.list = () => page.evaluate(() => Object.values(window.__app.db().profiles).map((p) => p.name + (p.cloud ? p.cloud.acc : '-') + ':' + Object.values(p.topics).reduce((s, r) => s + r.n, 0)).sort().join(' '));
+  page.who = () => page.evaluate(() => { const w = document.querySelector('.today .who'); return w ? w.textContent : ''; });
+  page.saved = () => page.waitForFunction(() => Object.values(window.__app.db().profiles).every((p) => !p.cloud || (!p.cloud.dirty && !p.cloud.err)), null, { timeout: 15000 }).then(() => true, () => false);
+  return page;
+};
+const accSrv = (codes) => (SYNC ? null : fakeSync(codes || CODES.slice(0, 2)));
+
+section('аккаунты: окно «Ученик»', async (T, browser, ok) => {
+  const [CODE] = CODES, sync = accSrv(), a = await accPage(T, browser, sync);
+  const list = (n) => (page) => page.waitForFunction((k) => document.querySelectorAll('[data-act="meacc"]').length === k && !/…/.test(document.querySelector('#cloud .plist').textContent), n, { timeout: 8000 }).catch(() => {});
+  await a.start('Аня'); await a.solve(1, 3);
+  ok(await a.who() === '' && /Аня · /.test(await a.textContent('.today .small')), 'без облака главный экран прежний');
+  await a.click('#tMe'); ok(await a.isVisible('#inCloud') && await a.locator('#others').count() === 0 && await a.locator('[data-act="meacc"]').count() === 0, 'без кода: поле для кода, других учеников нет — блока нет');
+  await a.code(CODE);
+  ok(await a.locator('.accs .acc').count() === 3 && (await a.locator('.accs').textContent()).split('Пока пусто').length === 4 && a.st.sent.every(([l]) => l), 'после кода — три аккаунта, все пусты; прогресс ещё не ушёл');
+  await a.act('close'); ok(await a.list() === 'Аня-:3', 'закрыли окно посреди выбора — ничего не изменилось');
+  await a.code(CODE); await a.pick(1); ok(/добавится в аккаунт «На уроке»/.test(await a.textContent('#sheet')), 'в профиле есть прогресс — сказано, что с ним станет');
+  a.st.net = false; await a.act('accgo'); ok(/Нет связи/.test(await a.textContent('#sheet .fb.no')) && await a.list() === 'Аня-:3', 'связь оборвалась — понятный текст, профиль прежний'); a.st.net = true;
+  await a.act('accgo'); ok(await a.who() === 'АняНа уроке' && await a.list() === 'Аня1:3', 'подключили');
+  // три строки
+  await a.click('#tMe'); await list(3)(a); await a.saved();
+  ok(await a.rows() === 'На уроке: сейчас | Домашка: пока пусто | Самостоятельно: пока пусто', 'три аккаунта: текущий и пустые: ' + await a.rows());
+  await a.sw(1); ok(await a.isVisible('#sheet') && await a.list() === 'Аня1:3', 'касание текущего ничего не делает');
+  // без связи новый аккаунт не открыть, прежний на месте
+  a.st.net = false; await a.sw(2); ok(/Нет связи/.test(await a.textContent('#cloud .fb.no')) && await a.list() === 'Аня1:3' && await a.evaluate(() => !window.__app.waiting()), 'нет связи — понятный текст, ничего не изменилось'); a.st.net = true;
+  const k = a.st.sent.length; await a.sw(2); ok(await a.list() === 'Аня1:3 Аня2:0' && await a.who() === 'АняДомашка' && await a.isHidden('#sheet'), '«Домашка» открылась сразу: отдельный профиль, то же имя, прогресс не перенёсся');
+  ok(a.st.sent.slice(k).every(([, x]) => !x.includes('"base"') || JSON.parse(x).acc !== 2), 'прогресс «На уроке» в «Домашку» не уходил');
+  await a.solve(2, 2);
+  a.st.net = false; await a.sw(1); ok(await a.who() === 'АняНа уроке', 'без связи открытый раньше аккаунт переключается'); await a.click('#tMe'); await list(3)(a);
+  ok(/Домашка: 2 задания/.test(await a.rows()), 'у другого аккаунта — число заданий'); a.st.net = true; await a.act('close'); await a.evaluate(() => window.dispatchEvent(new Event('online')));
+  // имя — у всех аккаунтов кода
+  await a.click('#tMe'); await a.act('rename'); ok(await a.evaluate(() => window.__app.busy() && document.activeElement.id === 'inRen'), 'меняют имя — обновление ждёт');
+  await a.fill('#inRen', 'Анна'); await a.press('#inRen', 'Enter'); ok(await a.list() === 'Анна1:3 Анна2:2', 'имя поменялось у всех аккаунтов кода'); await a.act('close');
+  // посреди микса
+  await a.click('.tab[data-tab="mix"]'); await a.click('[data-act="mixstart"]'); await a.waitForTimeout(360); await a.click('.opt[data-opt="0"]'); await a.click('#bNext'); await a.click('#abBack');
+  await a.sw(2); ok(await a.list() === 'Анна1:4 Анна2:2' && await a.evaluate(() => !window.__app.me().run), 'посреди микса: в другом аккаунте этого микса нет');
+  await a.sw(1); await a.click('.tab[data-tab="mix"]'); ok(await a.isVisible('[data-act="mixgo"]') && await a.evaluate(() => window.__app.me().run.i === 1), 'вернулись — микс продолжается с того же места'); await a.click('.tab[data-tab="prog"]');
+  // ответ пришёл, когда уже переключились
+  a.st.slow = 1500; await a.click('#tMe'); await a.click('[data-act="meacc"][data-acc="3"]'); await a.waitForTimeout(100); await a.click('[data-act="meacc"][data-acc="2"]');
+  ok(await a.who() === 'АннаДомашка', 'не дождались одного аккаунта — открыли другой'); await a.waitForTimeout(3600); ok(await a.who() === 'АннаДомашка' && await a.list() === 'Анна1:4 Анна2:2', 'опоздавший ответ ничего не открыл и не добавил');
+  await a.solve(3, 1); await setVis(a, 'hidden'); await setVis(a, 'visible'); await a.sw(1); await a.waitForTimeout(2200); a.st.slow = 0; await a.saved();
+  ok(await a.who() === 'АннаНа уроке' && await a.list() === 'Анна1:4 Анна2:3', 'сохранение «Домашки» пришло уже на «На уроке» — ничего не смешалось');
+  // тот же код в «Настройках»
+  await openSet(a, 'code'); await a.act('codeother'); await a.fill('#inCloud', CODE); await a.press('#inCloud', 'Enter'); ok(/уже введён/.test(await a.textContent('#sheet .fb.no')), 'тот же код второй раз — подсказка, где переключать'); await a.act('close');
+  // отчёт и ALG1
+  await a.sw(2); await a.evaluate(() => { navigator.share = undefined; }); await a.click('[data-act="share"]'); const text = await a.inputValue('#outCode'); await a.act('close');
+  ok(/^Algebra Basics — Анна\nАккаунт: Домашка\.\n/.test(text) && !text.includes(CODE), 'отчёт прежний: название аккаунта есть, личного кода нет');
+  await openPaste(a); await a.fill('#inCode', text); await a.act('readcode');
+  ok(await a.locator('[data-act="merge"]').count() === 1 && /«Анна · Домашка»/.test(await a.textContent('[data-act="merge"]')), 'код из «Домашки» предлагают объединить только с «Домашкой»');
+  await a.act('merge'); await a.saved(); ok(await a.list() === 'Анна1:4 Анна2:3', 'вставили — не удвоилось');
+  // новое устройство
+  const b = await accPage(T, browser, sync, { viewport: { width: 834, height: 1194 }, colorScheme: 'dark' });
+  await b.start('Аня'); await b.code(CODE); ok(/\(2\)/.test(await b.textContent('[data-act="accall"]')), 'новое устройство: «Получить все сразу (2)»');
+  await b.act('accall'); ok(await b.list() === 'Аня1:4 Аня2:3' && await b.who() === 'АняНа уроке', 'код ввели один раз — оба профиля с прогрессом');
+  await b.solve(4, 2); await setVis(b, 'hidden'); await b.saved(); await setVis(b, 'visible');
+  await a.sw(1); await a.waitForTimeout(700); await a.saved(); ok(await a.list() === 'Анна1:6 Анна2:3', 'решённое на втором устройстве пришло в тот же аккаунт и только в него');
+  // другой ученик
+  await openSet(a, 'add'); await a.fill('#inNew', 'Ваня'); await a.press('#inNew', 'Enter'); await a.click('#tMe');
+  ok(await a.locator('#others [data-act="switch"]').count() === 1 && await a.textContent('#others .who') === 'АннаНа урокеДомашка', 'другие ученики: два аккаунта Анны — одной строкой');
+  await a.click('#others [data-act="switch"]'); await a.click('#tMe'); ok(await a.textContent('#others .who') === 'Ваня' && /^На уроке: |сейчас/.test(await a.rows()), 'и обратно: Ваня — в других учениках');
+  await a.act('close');
+  // отключение: у всех аккаунтов кода, прогресс и недосланное не теряются
+  await openSet(a, 'code'); await a.act('codeoffask'); await a.act('codekeep'); ok(await a.evaluate(() => !!window.__app.me().cloud), 'передумали — код на месте');
+  await a.act('codeoffask'); await a.act('codeoff'); await a.act('close'); ok(/Анна-:3 Анна-:6/.test(await a.list()), 'отключили — прогресс обоих аккаунтов остался на устройстве');
+  await a.solve(6, 1); const cur = await a.evaluate(() => window.__app.me().left), other = 3 - cur;
+  await a.code(CODE); await a.pick(cur); await a.act('accgo'); if (await a.isVisible('#sheet')) await a.act('close'); await a.saved();
+  ok(await a.evaluate(() => Object.values(window.__app.db().profiles).length) === 3, 'подключили снова — тот же профиль, лишних нет');
+  await a.click('#tMe'); await a.sw(other); await a.saved(); ok(await a.evaluate(() => Object.values(window.__app.db().profiles).length) === 3 && await a.evaluate(() => Object.values(window.__app.db().profiles).reduce((s, p) => s + Object.values(p.topics).reduce((x, r) => x + r.n, 0), 0)) === 10, 'второй аккаунт — тоже прежний профиль; ничего не потеряно и не удвоено: ' + await a.list());
+  ok(a.st.sent.concat(b.st.sent).every(([, x]) => !/Аня|Анна|Домашка|уроке/.test(x)), 'имя и название аккаунта на сервер не уходят');
+  ok(a.errs.concat(b.errs).length === 0, 'без ошибок JS ' + a.errs.concat(b.errs).join('; '));
+  for (const p of [a, b]) await p.context().close();
+});
+
+// Вход: код → аккаунт → имя; без кода → имя. Введённое не теряется, войти можно при любой ошибке
+const login = async (page, code) => { await page.fill('#inLogin', code); await page.press('#inLogin', 'Enter'); await page.waitForFunction(() => !window.__app.waiting(), null, { timeout: 40000 }); };
+const step = (page) => page.evaluate(() => { const e = document.querySelector('.start'); return e ? e.dataset.step : 'app'; });
+// второй запуск за день: заставку пропускаем касанием
+const again = async (T, page) => { await page.goto(T.origin + '/'); await skipSplash(page); };
+section('аккаунты: вход по коду', async (T, browser, ok) => {
+  const [CODE] = CODES, sync = accSrv(), a = await accPage(T, browser, sync);
+  ok(await step(a) === 'code' && await a.isHidden('#tabbar') && await a.isHidden('#inName'), 'новый ученик: сначала личный код');
+  await a.press('#inLogin', 'Enter'); ok(/Введите код/.test(await a.textContent('.fb.no')) && a.st.sent === undefined, 'пустое поле — подсказка, запроса нет');
+  await login(a, 'abc-1'); ok(/8 букв и цифр/.test(await a.textContent('.fb.no')) && await a.inputValue('#inLogin') === 'abc-1' && a.st.sent === undefined, 'не код — понятный текст, введённое на месте');
+  // закрыли посреди входа — на каждом шаге
+  await a.fill('#inLogin', 'abcd'); await again(T, a); ok(await a.inputValue('#inLogin') === 'abcd', 'закрыли, пока набирали код, — набранное на месте');
+  await login(a, CODE.toLowerCase()); ok(await step(a) === 'acc' && await a.locator('.accs .acc').count() === 3 && await a.evaluate(() => window.__app.db().cur === null), 'код принят — выбор из трёх аккаунтов');
+  await again(T, a); ok(await step(a) === 'acc', 'закрыли на выборе аккаунта — выбор на месте');
+  await a.click('[data-act="loginback"]'); ok(await a.inputValue('#inLogin') === CODE.toLowerCase(), '«Другой код» — назад к коду, он не стёрт'); await login(a, CODE);
+  await a.click('[data-acc="2"]'); ok(await step(a) === 'name' && /Домашка/.test(await a.textContent('.entry .who')), 'потом имя, выбранный аккаунт виден');
+  await a.fill('#inName', 'Ан'); await again(T, a); ok(await step(a) === 'name' && await a.inputValue('#inName') === 'Ан' && /Домашка/.test(await a.textContent('.entry .who')), 'закрыли на имени — имя и аккаунт на месте');
+  await a.fill('#inName', ''); await a.click('[data-act="start"]'); ok(await step(a) === 'name', 'без имени не пускает');
+  await a.fill('#inName', 'Аня'); await a.press('#inName', 'Enter'); ok(await a.who() === 'АняДомашка' && await a.list() === 'Аня2:0' && await a.isHidden('#codeHint') && await a.evaluate(() => localStorage.getItem('alg:entry')) === null, 'главный экран: имя и аккаунт, подсказки о коде нет');
+  await a.solve(1, 4); await setVis(a, 'hidden'); await a.saved(); await setVis(a, 'visible');
+  await again(T, a); ok(await step(a) === 'app' && await a.who() === 'АняДомашка', 'дальше код не спрашивает');
+  // второе устройство: прогресс приходит сам; связь пропала на имени
+  const b = await accPage(T, browser, sync); await login(b, CODE);
+  ok(/4 задания/.test(await b.textContent('[data-acc="2"]')) && await b.locator('[data-act="loginall"]').count() === 0, 'новое устройство: видно, сколько сделано');
+  await b.click('[data-acc="2"]'); b.st.net = false; await b.start('Аня'); ok(await b.who() === 'АняДомашка', 'связь пропала на имени — войти всё равно можно');
+  await b.waitForFunction(() => /появится сам/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).catch(() => {}); ok(/появится сам/.test(await b.textContent('#toast')), 'и сказано, что прогресс загрузится сам');
+  await b.solve(2, 3); b.st.net = true; await b.evaluate(() => window.dispatchEvent(new Event('online'))); await b.saved();
+  ok(await b.list() === 'Аня2:7', 'связь вернулась: прежний прогресс пришёл, новый сложился, не удвоился');
+  // все аккаунты сразу
+  await b.sw(1); await b.solve(3, 2); await setVis(b, 'hidden'); await b.saved(); await setVis(b, 'visible');
+  const c = await accPage(T, browser, sync); await login(c, CODE); await c.click('[data-act="loginall"]');
+  ok(/На урокеДомашка/.test(await c.textContent('.entry .who')), '«Получить все сразу»: оба аккаунта названы'); await c.start('Аня'); await c.saved();
+  await c.waitForFunction(() => Object.values(window.__app.db().profiles).every((p) => Object.keys(p.topics).length), null, { timeout: 5000 }).catch(() => {});
+  ok(await c.list() === 'Аня1:2 Аня2:7' && await c.who() === 'АняНа уроке', 'все непустые — отдельными профилями с прогрессом');
+  // связь пропала сразу после кода: выбрать аккаунты и войти можно, прогресс придёт потом
+  const d = await accPage(T, browser, sync); await login(d, CODE); d.st.net = false; await d.click('[data-act="loginall"]'); await d.start('Аня');
+  ok(await step(d) === 'app' && await d.list() === 'Аня1:0 Аня2:0', 'связь пропала на выборе аккаунта — вошли, оба аккаунта открыты'); d.st.net = true; await d.evaluate(() => window.dispatchEvent(new Event('online'))); await d.saved();
+  await d.waitForFunction(() => Object.values(window.__app.db().profiles).every((p) => Object.keys(p.topics).length), null, { timeout: 8000 }).catch(() => {}); ok(await d.list() === 'Аня1:2 Аня2:7', 'связь вернулась — прогресс обоих пришёл');
+  await d.context().close();
+  const errs = [a, b, c, d].flatMap((p) => p.errs); ok(!errs.length, 'без ошибок JS ' + errs.join('; '));
+  for (const p of [a, b, c]) await p.context().close();
+});
+
+if (!SYNC) section('аккаунты: вход без кода', async (T, browser, ok) => {
+  const [CODE, CODE2] = CODES, sync = accSrv();
+  const d = await accPage(T, browser, sync); await d.click('[data-act="nocode"]');
+  ok(/только на этом устройстве/.test(await d.textContent('.entry')), 'без кода: сказано, что прогресс только здесь'); await d.start('Оля');
+  ok(await d.isHidden('#codeHint') && d.st.sent === undefined, 'сказал «нет кода» — подсказки нет, запросов нет'); await d.solve(1, 2);
+  await d.code(CODE2); await d.pick(1); await d.act('accgo'); await d.saved(); { const r = sync.handle(JSON.stringify({ code: CODE2, app: 'alg' }), true).json.acc; ok(await d.list() === 'Оля1:2' && r[1].n === 2 && !r[2] && !r[3], 'код позже: накопленное перешло в выбранный аккаунт, не удвоилось ' + JSON.stringify(r) + await d.list()); }
+  // код прогресса и личный код не путаются
+  await d.evaluate(() => { navigator.share = undefined; }); if (await d.isVisible('#sheet')) await d.act('close'); await d.click('[data-act="share"]'); const text = await d.inputValue('#outCode');
+  const e = await accPage(T, browser, sync); await e.fill('#inLogin', text); await e.click('[data-act="login"]');
+  ok(/В коде: Оля/.test(await e.textContent('#sheet')) && e.st.sent === undefined, 'код прогресса в поле личного — приложение открывает его как код прогресса'); await e.click('[data-act="close"]');
+  await e.click('[data-act="nocode"]'); await e.click('[data-act="paste"]'); await e.fill('#inCode', CODE); await e.click('[data-act="readcode"]'); ok(/Это личный код/.test(await e.textContent('#sheet .fb.no')), 'личный код в поле кода прогресса — понятная подсказка');
+  await e.fill('#inCode', text); await e.click('[data-act="readcode"]'); await e.click('[data-act="addcode"]'); ok(/^Оля-:2$/.test(await e.list()) && await e.evaluate(() => localStorage.getItem('alg:entry')) === null, 'вход по коду прогресса работает');
+  const errs = [d, e].flatMap((p) => p.errs); ok(!errs.length, 'без ошибок JS ' + errs.join('; '));
+  for (const p of [d, e]) await p.context().close();
+});
+
+if (!SYNC) section('аккаунты: вход, ошибки сервера', async (T, browser, ok) => {
+  const CODE = CODES[0], st = {}, ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
+  const sync = fakeSync([CODE]); let mode = '';
+  await ctx.route(SYNC_ANY, async (route) => {
+    const text = route.request().postData(), url = route.request().url(); st.n = (st.n || 0) + 1;
+    if (mode === 'net') { await route.abort(); return; }
+    if (mode === 'hang') { st.held = route; return; }
+    const head = { status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json' };
+    if (mode === 'html') { await route.fulfill(Object.assign(head, { contentType: 'text/html', body: '<h1>502</h1>' })); return; }
+    if (mode) { await route.fulfill(Object.assign(head, { body: JSON.stringify({ ok: 0, error: mode }) })); return; }
+    const r = sync.handle(text, isList(url)); await route.fulfill(Object.assign(head, { status: r.status, body: JSON.stringify(r.json) }));
+  });
+  const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+  await again(T, page);
+  for (const [m, re] of [['net', /Нет связи с сервером/], ['html', /Нет связи с сервером/], ['busy', /не отвечает/], ['app', /не отвечает/], ['often', /Слишком много попыток/], ['off', /отключён/], ['code', /Такого личного кода нет/]]) {
+    mode = m; await login(page, 'ABCD-2345');
+    ok(re.test(await page.textContent('.fb.no')) && await page.inputValue('#inLogin') === 'ABCD-2345' && await page.isEnabled('[data-act="login"]') && await page.isEnabled('[data-act="nocode"]'), `ошибка «${m}»: понятный текст, код на месте, обе кнопки работают`);
+  }
+  // сервер завис: ждать не обязательно
+  mode = 'hang'; await page.fill('#inLogin', CODE); await page.click('[data-act="login"]');
+  ok(/Проверяю/.test(await page.textContent('[data-act="login"]')) && await page.evaluate(() => window.__app.busy()), 'идёт проверка — видно, обновление ждёт');
+  await page.click('[data-act="nocode"]'); ok(await step(page) === 'name', 'сервер завис — «У меня нет кода» работает');
+  const r = sync.handle(JSON.stringify({ code: CODE, app: 'alg' }), true); await st.held.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify(r.json) }); await page.waitForTimeout(300);
+  ok(await step(page) === 'name' && await page.locator('.entry .who').count() === 0, 'опоздавший ответ экран не меняет');
+  await page.fill('#inName', 'Аня'); await page.click('[data-act="start"]');
+  ok(await step(page) === 'app' && await page.isVisible('#codeHint'), 'вошли без кода; код был набран, но не сработал — на главном напоминание');
+  mode = ''; await page.click('[data-act="hintgo"]'); ok(await page.evaluate(() => document.activeElement.id === 'inCloud'), 'оно ведёт прямо к вводу кода');
+  await page.fill('#inCloud', CODE); await page.press('#inCloud', 'Enter'); await page.click('[data-acc="1"]'); await page.waitForFunction(() => !window.__app.ui.linking);
+  ok(await page.evaluate(() => window.__app.me().cloud.acc === 1) && await page.isHidden('#codeHint'), 'код введён позже — подключено, напоминания нет');
+  ok(!errs.length, 'без ошибок JS ' + errs.join('; ')); await ctx.close();
+  // сервер ещё без аккаунтов: выбора нет
+  const old = fakeSync([CODE]); old.old = true; const o = await accPage(T, browser, old); await login(o, CODE);
+  ok(await step(o) === 'name' && /Самостоятельно/.test(await o.textContent('.entry .who')), 'прежний сервер — сразу имя, «Самостоятельно»'); await o.start('Аня'); await o.saved(); ok(await o.list() === 'Аня3:0', 'и вход работает');
+  await o.context().close();
+});
+
+if (!SYNC) section('обновление с версии 9 без облака', async (T, browser, ok) => {
+  const page9 = git('show', V9 + ':index.html'); if (!page9) { ok(false, 'в истории нет версии 9'); return; }
+  const now = T.files.get('/'); T.files.set('/', page9);
+  const a = await accPage(T, browser, fakeSync(CODES.slice(0, 2))); await a.start('Аня'); await a.solve(1, 3);
+  const f = await accPage(T, browser, fakeSync(CODES.slice(0, 2))); // открыл версию 9, но имени не ввёл
+  T.files.set('/', now); await again(T, a); await again(T, f);
+  ok(await step(f) === 'code', 'профиля ещё не было — обычный вход; языки и установку второй раз не спрашивает');
+  ok(await step(a) === 'app' && await a.list() === 'Аня-:3' && await a.isVisible('#codeHint') && a.st.sent === undefined, 'профиль был — экрана входа нет, прогресс на месте, есть подсказка «Есть личный код?»');
+  await layoutOk(ok, a, 'подсказка', 393); await a.screenshot({ path: path.join(WORK, 'entry-hint.png') });
+  await a.click('[data-act="hintgo"]'); await a.click('[data-act="close"]'); ok(await a.isVisible('#codeHint'), 'посмотрел и вышел — подсказка ещё есть');
+  await a.click('[data-act="hintoff"]'); ok(await a.isHidden('#codeHint'), 'закрыл — нет'); await again(T, a); ok(await a.isHidden('#codeHint'), 'и больше не появляется');
+  ok(!a.errs.concat(f.errs).length, 'без ошибок JS ' + a.errs.concat(f.errs).join('; ')); await a.context().close(); await f.context().close();
+});
+
+for (const [w, h] of [[320, 568], [393, 852], [852, 393], [834, 1194]]) for (const scheme of ['light', 'dark']) {
+  if (!SYNC) section(`аккаунты: вход, вид ${w}×${h} ${scheme}`, async (T, browser, ok) => {
+    const sync = accSrv(), L = `вход ${w}×${h} ${scheme}`;
+    const a = await accPage(T, browser, sync, { viewport: { width: w, height: h }, colorScheme: scheme });
+    const shot = async (name) => { await still(a); await layoutOk(ok, a, L + ' ' + name, w); await a.screenshot({ path: path.join(WORK, `entry-${w}-${scheme}-${name}.png`) }); };
+    // клавиатура закрывает низ: поле, текст ошибки и кнопка должны помещаться в то, что осталось (на iPhone SE первого поколения — около 300 px)
+    const keyb = async (name, field, act) => {
+      if (w !== 320) return;
+      await a.setViewportSize({ width: w, height: 300 }); await a.focus(field); await a.keyboard.press('End'); await a.keyboard.type('A'); await a.evaluate((q) => document.querySelector(q).scrollIntoView({ block: 'center' }), act); await still(a);
+      const [i, b, bar] = [await rect(a, field), await rect(a, `[data-act="${act.match(/"(.+)"/)[1]}"]`), await rect(a, '#appbar')];
+      ok(i.top >= bar.bottom && b.bottom <= 300, `${L} ${name}: с открытой клавиатурой видны и поле, и кнопка`);
+      await a.screenshot({ path: path.join(WORK, `entry-${w}-${scheme}-${name}-клавиатура.png`) }); await a.keyboard.press('Backspace'); await a.setViewportSize({ width: w, height: h });
+    };
+    await shot('код'); await keyb('код', '#inLogin', '[data-act="login"]');
+    await login(a, 'ABCD'); await shot('ошибка'); a.st.net = false; await login(a, CODES[0]); await shot('нет связи'); await keyb('нет связи', '#inLogin', '[data-act="login"]'); a.st.net = true;
+    await a.click('[data-act="nocode"]'); await shot('имя без кода'); await keyb('имя', '#inName', '[data-act="start"]'); await a.click('[data-act="loginback"]');
+    // два непустых аккаунта
+    const z = await accPage(T, browser, sync); await login(z, CODES[0]); await z.click('[data-acc="1"]'); await z.start('Аня'); await z.solve(1, 2); await z.sw(2); await z.solve(1, 1); await setVis(z, 'hidden'); await z.saved(); await z.context().close();
+    await login(a, CODES[0]); await shot('аккаунты'); await a.click('[data-act="loginall"]'); await shot('имя с кодом');
+    ok(!a.errs.length, L + ': без ошибок JS ' + a.errs.join('; ')); await a.context().close();
+  });
+}
+
+// Те же файлы в тренажёре без языков: APP.langs = false (29-app.js)
+section('аккаунты: без языков', async (T, browser, ok) => {
+  ok(PAGE.split('langs: true,').length === 2, 'флаг langs в приложении один'); T.files.set('/', PAGE.replace('langs: true,', 'langs: false,'));
+  const a = await accPage(T, browser, accSrv(), { setup: false, locale: 'de-DE' });
+  ok(await step(a) === 'code' && /Введите личный код/.test(await a.textContent('.entry')), 'сразу личный код, по-русски, хотя устройство немецкое');
+  await login(a, CODES[0]); await a.click('[data-acc="2"]'); await a.start('Аня'); ok(await a.who() === 'АняДомашка', 'вход работает'); await a.solve(1, 1); await a.sw(1); await a.saved(); ok(await a.list() === 'Аня1:0 Аня2:1', 'аккаунты переключаются');
+  await openSet(a); ok(await a.locator('#sheet .langs').count() === 0 && await a.locator('[data-act="install"]').count() === 0 && await a.locator('[data-act="setpage"]').count() === 4 && await a.isVisible('#sheet .seg'), 'в «Настройках» нет языков и установки, остальное на месте');
+  ok(await a.evaluate(() => !['langUi', 'langTask', 'setup'].some((k) => localStorage.getItem('alg:' + k))), 'ключей языков нет');
+  ok(!a.errs.length, 'без ошибок JS ' + a.errs.join('; ')); await a.context().close();
+});
+
+section('аккаунты: прежний сервер', async (T, browser, ok) => {
+  const sync = fakeSync(CODES.slice(0, 2)), a = await accPage(T, browser, SYNC ? null : sync); sync.old = true;
+  if (SYNC) { await a.context().close(); return; }
+  await a.start('Аня'); await a.solve(1, 2); await a.code(CODES[0]);
+  ok(await a.locator('.accs').count() === 0 && await a.list() === 'Аня3:2', 'выбора нет, профиль подключён сразу — в «Самостоятельно»');
+  await a.sw(1); ok(/пока недоступен/.test(await a.textContent('#cloud .fb.no')) && await a.list() === 'Аня3:2', 'касание «На уроке» — понятный отказ, ничего не открылось');
+  ok(a.st.sent.filter(([l]) => !l).every(([, t]) => !('acc' in JSON.parse(t))), 'поле acc прежнему серверу не уходит');
+  sync.old = false; await a.sw(1); ok(await a.list() === 'Аня1:0 Аня3:2', 'сервер обновили — аккаунт открылся, прогресс в «Самостоятельно» на месте');
+  ok(a.errs.length === 0, 'без ошибок JS ' + a.errs.join('; ')); await a.context().close();
+});
+
+section('обновление с версии 9 с облаком', async (T, browser, ok) => {
+  if (SYNC) return;
+  const page9 = git('show', V9 + ':index.html');
+  if (!page9) { ok(false, 'в истории нет версии 9 (' + V9 + ')'); return; }
+  const sync = fakeSync(CODES.slice(0, 2)), st = {}; sync.old = true;
+  const now = T.files.get('/'); T.files.set('/', page9);
+  const a = await accPage(T, browser, sync, {}, st);
+  await a.start('Аня'); await a.solve(1, 4); await a.code(CODES[0]); await a.click('[data-act="close"]');
+  st.net = false; await a.solve(2, 3);
+  // микс с разделами: один закончен, другой брошен посередине
+  const mix = async (k) => { for (let i = 0; i < k; i++) { await a.click('.opt[data-opt="0"]'); await a.waitForTimeout(360); await a.click('#bNext'); await a.waitForTimeout(360); } };
+  await a.click('.tab[data-tab="mix"]'); await a.click('[data-mk="e"]'); await a.click('[data-ml="1"]'); for (let i = 0; i < 3; i++) await a.click('[data-act="mixn"][data-d="-5"]');
+  await a.click('[data-act="mixstart"]'); await a.waitForTimeout(360); await mix(5); await a.click('[data-act="mixstart"]'); await a.waitForTimeout(360); await mix(2); await a.click('#abBack'); await a.click('.tab[data-tab="prog"]');
+  const all = () => a.evaluate(() => { const p = window.__app.me(); return JSON.stringify([p.topics, p.days, p.mixes, p.run, p.mix, p.cloud.dev, p.cloud.own]); }), was = await all();
+  T.files.set('/', now); sync.old = false; const k = st.sent.length; await again(T, a);
+  ok(await a.evaluate(() => document.querySelector('meta[name="app-version"]').content) !== '9' && await all() === was && JSON.parse(was)[2].length === 1 && JSON.parse(was)[3].i === 2, 'обновились: прогресс, миксы с разделами, незаконченный микс и номер устройства прежние');
+  st.net = true; await a.evaluate(() => window.dispatchEvent(new Event('online'))); await a.saved();
+  ok(await a.isHidden('#sheet') && await a.isVisible('[data-act="mixgo"]'), 'открылся «Микс» с кнопкой «Продолжить»'); await a.click('.tab[data-tab="prog"]');
+  ok(await a.isHidden('#sheet') && await a.who() === 'АняСамостоятельно' && await a.list() === 'Аня3:14' && sync.users.get(CODES[0]).dev.size === 1 && eq([...sync.users.get(CODES[0]).dev.values()][0].x.map((r) => r[3]), [6 + 16 * 5]), 'ничего не спросили: «Самостоятельно», неотправленное дошло, не удвоилось');
+  ok(await a.evaluate(() => LANG.ui === 'ru' && LANG.task === 'en-GB' && !LANG.first), 'языки прежние');
+  ok(st.sent.slice(k).every(([l, t]) => !l && !('acc' in JSON.parse(t))), 'запросы такие же, как у версии 9');
+  ok(a.errs.length === 0, 'без ошибок JS ' + a.errs.join('; ')); await a.context().close();
+});
+
+for (const [w, h] of [[320, 568], [393, 852], [852, 393]]) for (const scheme of ['light', 'dark']) {
+  if (!SYNC) section(`аккаунты: вид ${w}×${h} ${scheme}`, async (T, browser, ok) => {
+    const sync = accSrv(), L = `аккаунты ${w}×${h} ${scheme}`, a = await accPage(T, browser, sync, { viewport: { width: w, height: h }, colorScheme: scheme });
+    const shot = async (page, name) => { await still(page); await layoutOk(ok, page, L + ' ' + name, w); await page.screenshot({ path: path.join(WORK, `acc-${w}-${scheme}-${name}.png`) }); };
+    const tight = async (name) => ok(await a.evaluate(() => { const s = document.getElementById('sheet'), r = s.getBoundingClientRect().right; return s.scrollWidth <= s.clientWidth && [...s.querySelectorAll('.card *')].every((e) => e.getBoundingClientRect().right <= e.closest('.card').getBoundingClientRect().right + 0.5 && e.scrollWidth <= e.clientWidth + 1 || /^(INPUT|B|SPAN)$/.test(e.tagName) && e.getBoundingClientRect().right <= r - 16); }), `${L} ${name}: ничего не вылезает за карточку`);
+    const long = 'Александра-Константина Оченьдлиннаяфамилия';
+    await a.start(long); await a.solve(1, 2); await a.click('#tMe'); await shot(a, 'без кода'); await a.code(CODES[0]); await shot(a, 'пусто');
+    await a.pick(3); await shot(a, 'добавится'); await a.act('accgo'); await a.evaluate(() => { document.getElementById('toast').hidden = true; }); await shot(a, 'главный');
+    await a.sw(2); await a.solve(2, 1); await a.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await a.evaluate(() => window.dispatchEvent(new Event('online'))); await a.saved();
+    await a.click('#tMe'); await a.waitForTimeout(400); await tight('ученик'); await shot(a, 'ученик'); await a.act('rename'); await shot(a, 'имя'); await a.act('close');
+    a.st.net = false; await a.sw(1); await a.evaluate(() => document.querySelector('#sheet .fb.no').scrollIntoView({ block: 'center' })); await shot(a, 'нет связи'); a.st.net = true;
+    for (const s of ['', 'code', 'move', 'copies', 'add']) { await openSet(a, s); await tight('настройки ' + s); await shot(a, 'настройки ' + s); }
+    await openSet(a, 'code'); await a.act('codeoffask'); await shot(a, 'отключить'); await openSet(a, 'add'); await a.fill('#inNew', 'Ваня'); await a.act('addok'); await a.click('#tMe'); await a.evaluate(() => document.getElementById('others').scrollIntoView({ block: 'end' })); await shot(a, 'другие');
+    await a.click('#others [data-act="switch"]'); await a.evaluate(() => { const p = window.__app.me(); p.name = 'Аня'; }); await a.click('#tMe'); await a.waitForTimeout(400); await shot(a, 'обычное');
+    if (w === 393) ok(await a.evaluate(() => { const e = document.getElementById('sheet'); return e.scrollHeight <= e.clientHeight; }) && await a.locator('#others').count() === 1, `${L}: окно «Ученик» целиком, без прокрутки, даже с другим учеником`);
+    const b = await accPage(T, browser, sync, { viewport: { width: w, height: h }, colorScheme: scheme });
+    await b.start('Аня'); await b.code(CODES[0]); await b.evaluate(() => { document.getElementById('sheet').scrollTop = 9999; }); await shot(b, 'все'); await b.pick(3); await shot(b, 'ещё');
+    // контраст названий аккаунтов на своей подложке
+    const low = await a.evaluate(() => {
+      const rgb = (s) => s.match(/[\d.]+/g).map(Number), lum = (c) => { const [r, g, x] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * x; };
+      return [1, 2, 3].map((n) => { const e = document.createElement('span'); e.className = 'pill a' + n; e.textContent = 'x'; document.querySelector('.today').appendChild(e); const s = getComputedStyle(e), [p, q] = [lum(rgb(s.color).slice(0, 3)), lum(rgb(s.backgroundColor).slice(0, 3))]; e.remove(); return (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05); }).filter((x) => x < 4.5);
+    });
+    ok(!low.length, `${L}: названия аккаунтов читаются (контраст ≥ 4,5) ${low.join(', ')}`);
+    ok(a.errs.concat(b.errs).length === 0, `${L}: без ошибок JS ${a.errs.concat(b.errs).join('; ')}`);
+    await a.context().close(); await b.context().close();
   });
 }
 
@@ -768,7 +1099,7 @@ section('заставка: касание', async (T, browser, ok) => {
   const t2 = await page.evaluate(() => performance.now());
   ok(await page.evaluate(() => window.__app.splashGone() && !document.getElementById('splash')), 'касание открывает приложение');
   ok(t2 < 9000, `открылось раньше 10 секунд (${Math.round(t2)} мс)`);
-  ok(await page.isVisible('#inName') && await page.evaluate(() => !document.getElementById('inName').value), 'касание не нажало ничего в приложении');
+  ok(await page.isVisible('#inLogin') && await page.evaluate(() => !document.getElementById('inLogin').value), 'касание не нажало ничего в приложении');
   await ctx.close();
 });
 
@@ -795,7 +1126,7 @@ section('заставка: уменьшение движения', async (T, bro
   ok(n === 0, `уменьшение движения: на заставке нет анимаций (${n})`);
   await page.screenshot({ path: path.join(WORK, 'splash-reduce.png') });
   await page.waitForFunction(() => !document.getElementById('splash'), null, { timeout: 20000 });
-  ok(await page.isVisible('#inName'), 'после заставки — первый экран');
+  ok(await page.isVisible('#inLogin'), 'после заставки — первый экран');
   await ctx.close();
 });
 
@@ -805,8 +1136,8 @@ const enterApp = async (T, browser, opt, saves) => {
   if (saves) await ctx.addInitScript((d) => { if (!localStorage.getItem('alg:db')) localStorage.setItem('alg:db', JSON.stringify(d)); }, saves);
   const page = await ctx.newPage();
   page.errs = []; page.on('pageerror', (e) => page.errs.push(String(e)));
-  await page.goto(T.origin + '/'); await noSplash(page);
-  if (!saves) { await page.fill('#inName', 'Аня'); await page.click('[data-act="start"]'); }
+  await openFast(T, page);
+  if (!saves) { await page.click('[data-act="nocode"]'); await page.fill('#inName', 'Аня'); await page.click('[data-act="start"]'); }
   return page;
 };
 const rect = (page, s) => page.evaluate((q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; }, s);
@@ -835,7 +1166,7 @@ section('полировка: микс, новый день, тексты', async
       ok((await page.textContent('#app .card p')).startsWith(`Решено ${i} из ${i}, верно 1`), L + ': карточка без «6 из 5»');
       if (i === 5) {
         await page.click('#tMe');
-        ok((await page.textContent('[data-act="switch"][data-id="pb"] .small')) === '1 задание', 'список учеников: «1 задание»');
+        ok((await page.textContent('#others [data-act="switch"][data-id="pb"] .small')) === '1 задание', 'список учеников: «1 задание»');
         await page.click('[data-act="close"]'); await still(page);
       }
       // версию 7 обновили на лишнем задании: его не возвращаем
@@ -904,15 +1235,15 @@ section('полировка: второе касание и окно', async (T,
   })(), (async () => {
     const page = await enterApp(T, browser);
     await page.evaluate(() => window.scrollTo(0, 200)); await page.waitForTimeout(100);
-    await page.click('#tMe'); await still(page);
+    await page.click('#tSet'); await still(page);
     await page.mouse.move(196, 15); await page.mouse.wheel(0, 500); await page.waitForTimeout(300);
     ok(await page.evaluate(() => window.scrollY) === 200, 'окно открыто — страница под ним стоит');
     await page.mouse.move(196, 600); await page.mouse.wheel(0, 300); await page.waitForTimeout(300);
     ok(await page.evaluate(() => document.getElementById('sheet').scrollTop) > 100, 'само окно прокручивается');
     await page.click('[data-act="close"]'); await page.waitForTimeout(300);
     ok(await page.locator('.sheet').count() === 1 && await page.evaluate(() => window.scrollY) === 200, 'окно закрыли — следов нет, прокрутка на месте');
-    await page.mouse.move(196, 400); await page.mouse.wheel(0, 300); await page.waitForTimeout(300);
-    ok(await page.evaluate(() => window.scrollY) > 300, 'и страница снова прокручивается');
+    await page.mouse.move(196, 400); await page.mouse.wheel(0, 300);
+    ok(await page.waitForFunction(() => window.scrollY > 300, null, { timeout: 5000 }).then(() => true, () => false), 'и страница снова прокручивается');
     await page.context().close();
   })()]));
 });
@@ -1010,7 +1341,7 @@ section('полировка: контраст и плавность', async (T, 
     ok(all.every((x) => x.ms <= 200), 'все анимации — не дольше 0,2 с');
     // анимация не мешает: сразу после открытия окна кнопки работают
     await page.click('#abBack');
-    ok(await page.evaluate(() => { document.getElementById('tMe').click(); document.querySelector('[data-act="paste"]').click(); return !!document.getElementById('inCode'); }), 'во время анимации нажатия работают');
+    ok(await page.evaluate(() => { document.getElementById('tMe').click(); document.querySelector('[data-act="rename"]').click(); return !!document.getElementById('inRen'); }), 'во время анимации нажатия работают');
     ok(page.errs.length === 0, 'без ошибок JS ' + page.errs.join('; '));
     await page.context().close();
   }));
@@ -1031,7 +1362,7 @@ section('заставка: полная — раз в день', async (T, brows
   ok(scene !== null, 'сцена и при повторном запуске есть');
   ok(await tap(page), 'касание сразу открывает приложение');
   await page.waitForFunction(() => !document.getElementById('splash'), null, { timeout: 2000 });
-  ok(await page.isVisible('#inName') && await page.evaluate(() => document.activeElement === document.body), 'касание не задело то, что под заставкой');
+  ok(await page.isVisible('#inLogin') && await page.evaluate(() => document.activeElement === document.body), 'касание не задело то, что под заставкой');
   await page.reload();
   await page.waitForTimeout(8000);
   ok(!await gone(page), 'без касания повторная заставка идёт как обычно');
@@ -1047,7 +1378,7 @@ section('заставка: полная — раз в день', async (T, brows
 // ---------- версия 9: языки ----------
 const LANGS = ['ru', 'en-GB', 'en-US', 'de', 'fr', 'es', 'zh'];
 const HTML = { zh: 'zh-Hans' };
-// Все экраны, окна и сообщения подряд, без перезагрузок. Работает и в версии 8: имена функций те же. → { экран: тексты и подписи }
+// Все экраны, окна и сообщения подряд, без перезагрузок. Экраны общие с версией 9 — до слова NEW, дальше вход, аккаунты и окна версии 10. → { экран: тексты и подписи }
 const WALK = `window.__walk = (fast) => {
   const out = {}, D = dayKey(), n0 = dayNum(D), attrs = ['placeholder', 'aria-label'];
   const dump = (sel) => { const el = document.querySelector(sel); if (!el || el.hidden) return ''; return el.textContent + ' ¦ ' + [...el.querySelectorAll('[placeholder],[aria-label]')].map((x) => attrs.map((a) => x.getAttribute(a) || '').join('')).join(' ¦ '); };
@@ -1056,8 +1387,7 @@ const WALK = `window.__walk = (fast) => {
   const p = newProfile('Anna'); p.id = 'pw'; const q = newProfile('Ben'); q.id = 'pq'; p.created = q.created = 300;
   for (const [id, n, ok, st, m] of [[1, 9, 8, 8, n0], [2, 5, 3, 2, 0], [10, 21, 11, 0, 0], [11, 1, 1, 1, 0]]) p.topics[id] = { n, ok, st, m, t: 500000 };
   p.days[D] = { n: 12, ok: 9, s: 600, m: [1], tp: [1, 2, 10, 11] }; p.mixes = [{ d: 350, n: 5, ok: 4, k: ['c'], lv: [1] }, { d: 351, n: 21, ok: 20, k: ['c', 'e', 'f'], lv: [1, 2] }];
-  DB.cur = null; UI.view = null; show(); snap('старт');
-  DB.profiles = { pw: p, pq: q }; DB.cur = 'pw'; UI.sheet = null;
+  store.set('codeHint', 0); DB.profiles = { pw: p, pq: q }; DB.cur = 'pw'; UI.sheet = null;
   UI.tab = 'prog'; show(); snap('программа');
   const drill = (id, view) => { seedRnd(70 + id); UI.view = view; UI.topic = id; UI.task = genTask(id, null, null); UI.shownAt = Date.now(); };
   const right = () => UI.task.opts.findIndex((x) => x.ok), miss = () => UI.task.opts.findIndex((x) => !x.ok);
@@ -1079,20 +1409,46 @@ const WALK = `window.__walk = (fast) => {
   for (const [k, r] of [['ошибки', { n: 20, i: 15, ok: 0, wrong }], ['чисто', { n: 5, i: 5, ok: 5, wrong: [] }], ['нет ответов', { n: 5, i: 0, ok: 0, wrong: [] }]]) { UI.mixRes = r; show(); snap('итог: ' + k); }
   UI.view = null; UI.tab = 'prog'; show();
   const sheet = (k, kind, data) => { UI.sheet = { kind, data: data || {} }; document.querySelector('#sheet').hidden = false; refreshSheet(); snap(k); };
-  store.set('bak', ['копия за день', 'перед загрузкой кода', 'перед подключением облака'].map((why, i) => ({ at: Date.UTC(2026, 10, 3, 4, 5) + i * 864e5, why, db: DB })));
-  sheet('ученик', 'me'); sheet('ученик: добавить', 'me', { add: true }); sheet('ученик: имя', 'me', { rename: true }); sheet('облако: код', 'me', { cloud: true }); sheet('облако: ошибка', 'me', { cloud: true, err: cloudErr('code'), text: 'ABCD-2345' });
-  store.set('bak', [{ at: Date.UTC(2026, 10, 9, 4, 5), why: 'перед возвратом копии', db: DB }]); sheet('ученик: копия', 'me'); store.del('bak'); sheet('ученик: нет копий', 'me');
-  p.cloud = { code: 'ABCD2345', dev: 'a'.repeat(20), own: emptySlice(), base: null, paste: null, at: 0, err: '', dirty: true }; sheet('облако: ещё нет', 'me');
-  p.cloud.at = Date.UTC(2026, 11, 20, 4, 5); p.cloud.dirty = false; sheet('облако: есть', 'me', { showCode: true });
-  for (const e of ['net', 'code', 'off', 'devices', 'often', 'busy']) { p.cloud.err = e; sheet('облако: ' + e, 'me'); }
-  delete p.cloud;
   sheet('код', 'paste');
   const good = packProfile(p), errs = ['—', 'ALG1.AB', 'ALG1.' + 'A'.repeat(30), good.slice(0, -9)];
   for (const [i, c] of errs.entries()) { let err = ''; try { unpackCode(c); } catch (e) { err = e.message; } sheet('код: ошибка ' + i, 'paste', { text: c, err }); }
   const c2 = unpackCode(good); sheet('код: тот же', 'paste', { prof: c2 }); const c3 = unpackCode(good); c3.name = 'Carl'; sheet('код: новый', 'paste', { prof: c3 });
   out['отчёт'] = reportText(p); sheet('отправить', 'copy', { text: 'ALG1.x' });
-  if (typeof setupHtml === 'function') {
-    sheet('настройки', 'settings'); sheet('первый запуск', 'lang'); sheet('установка', 'install');
+  if (typeof meOpen === 'function') { // NEW
+    const D7 = dayNum(dayKey()), L3 = { 1: { n: 21, ok: 13, day: D7 }, 2: null, 3: { n: 5, ok: 4, day: 350 } }, CODE = 'ABCD2345', keepEntry = ENTRY, keepFirst = LANG.first;
+    const cloud = (acc, code) => ({ code: code || CODE, acc, home: acc, dev: 'a'.repeat(20), own: emptySlice(), base: null, paste: null, at: Date.UTC(2026, 11, 20, 4, 5), err: '', dirty: false });
+    // вход
+    const ps = DB.profiles; UI.sheet = null; document.querySelector('#sheet').hidden = true; DB.cur = null; UI.view = null;
+    const entry = (k, e, err) => { ENTRY = Object.assign({ step: 'code', text: '', code: null, list: null, accs: [], name: '' }, e); entryErr = err || ''; show(); snap('вход: ' + k); };
+    LANG.first = true; entry('языки', { step: 'lang' }); LANG.first = keepFirst;
+    entry('установка', { step: 'install' }); INST.done = true; entry('установлено', { step: 'install' }); INST.done = false;
+    entry('код', {}); for (const x of ['clBad', 'enEmpty', 'enNet', 'enBusy', 'ceCode', 'ceOff', 'ceOften']) entry(x, { text: 'ABCD-2345' }, x);
+    entryWait = true; entry('проверка', { text: 'ABCD-2345' }); entryWait = false;
+    entry('аккаунты', { step: 'acc', code: CODE, list: L3 }); entry('аккаунты пусты', { step: 'acc', code: CODE, list: { 1: null, 2: null, 3: null } });
+    entry('имя', { step: 'name' }); entry('имя: аккаунт', { step: 'name', code: CODE, accs: [2] }); entry('имя: три аккаунта', { step: 'name', code: CODE, accs: [1, 2, 3], name: 'Anna' });
+    ENTRY = keepEntry; entryErr = ''; DB.profiles = ps; DB.cur = 'pw';
+    // главный экран: подсказка и аккаунт
+    store.set('codeHint', 1); show(); snap('подсказка'); store.set('codeHint', 0);
+    for (const a of ACCS) { p.cloud = cloud(a); show(); snap('главный: аккаунт ' + a); if (a === 2) out['отчёт: аккаунт'] = reportText(p); } delete p.cloud; show();
+    // «Ученик»
+    sheet('ученик', 'me'); sheet('ученик: имя', 'me', { rename: true }); sheet('ученик: ошибка', 'me', { text: 'ABC', err: linkErr('net') }); UI.linking = true; sheet('ученик: проверка', 'me', { text: 'ABCD-2345' }); UI.linking = false;
+    p.left = 2; sheet('ученик: отключён', 'me'); delete p.left;
+    p.cloud = cloud(1); accLists[CODE] = L3; sheet('ученик: аккаунты', 'me'); q.cloud = cloud(2, 'EFGH6789'); const z = newProfile('Ben'); z.id = 'pz'; z.cloud = cloud(3, 'EFGH6789'); DB.profiles.pz = z; sheet('ученик: другие', 'me'); delete q.cloud; delete DB.profiles.pz;
+    meWait = true; sheet('ученик: открываю', 'me', { wait: 2 }); meWait = false; delete accLists[CODE]; accFail = true; sheet('ученик: список не пришёл', 'me'); accFail = false;
+    for (const e of ['accErrOld', 'accErrNet', 'accErrBusy']) sheet('ученик: ' + e, 'me', { err: U(e) }); sheet('ученик: не сохранён', 'me', { err: accSay('accErrUnsaved', { a: 2 }) });
+    for (const e of ['net', 'code', 'off', 'devices', 'often', 'busy']) { p.cloud.err = e; sheet('облако: ' + e, 'me'); } p.cloud.err = ''; p.cloud.dirty = true; sheet('облако: сохраняю', 'me'); p.cloud.dirty = false;
+    // «Настройки»
+    sheet('настройки', 'settings'); for (const d of [{}, { show: true }, { other: true }, { other: true, err: U('accSameCode'), text: 'ABCD-2345' }, { off: true }]) sheet('настройки: код ' + JSON.stringify(d), 'settings', Object.assign({ page: 'code' }, d));
+    const old = p.cloud; delete p.cloud; sheet('настройки: кода нет', 'settings', { page: 'code' }); for (const g of ['move', 'add', 'copies', 'install']) sheet('настройки: ' + g, 'settings', { page: g });
+    store.set('bak', Object.keys(WHY).map((why, i) => ({ at: Date.UTC(2026, 10, 3, 4, 5) + i * 864e5, why, db: DB }))); sheet('настройки: копии', 'settings', { page: 'copies' }); store.del('bak');
+    DB.cur = null; sheet('настройки: без профиля', 'settings'); DB.cur = 'pw';
+    // выбор аккаунта: в профиле есть прогресс, пусто, другой код, отключён, уже открыт
+    const pick = (k, d) => sheet('аккаунт: ' + k, 'acc', Object.assign({ pid: 'pw', code: CODE, list: L3, step: 'pick' }, d)); pick('выбор'); pick('выбор: пустой профиль', { pid: 'pq' });
+    for (const a of ACCS) pick('добавится ' + a, { step: 'sure', acc: a }); p.left = 1; pick('отдельно', { step: 'sure', acc: 2 }); delete p.left;
+    p.cloud = cloud(1, 'EFGH6789'); p.run = { n: 5, i: 2, ok: 1, lv: [1], wrong: [], last: 1 }; pick('другой код'); for (const a of [2, 3]) pick('перейдёт ' + a, { step: 'sure', acc: a }); p.run = null;
+    p.cloud = cloud(1); pick('занят', { pid: 'pq', err: takenErr(CODE, 1) }); pick('ещё', { step: 'more' }); UI.linking = true; pick('ждём', { step: 'more' }); UI.linking = false; delete p.cloud;
+    sheet('код: это личный', 'paste'); readCode('ABCD-2345'); snap('код: это личный');
+    // установка
     for (const steps of Object.keys(STEPS).concat('prompt', 'installed')) for (const pre of [null, 'openSafari', 'openChrome', 'openChromeEdge']) { document.querySelector('#sheet').innerHTML = installHtml({ type: 'phone', steps, pre }); if (!pre || steps === 'iphone') snap('установка: ' + steps + ' ' + pre); }
   }
   UI.sheet = null; document.querySelector('#sheet').hidden = true; document.querySelector('#sheet').innerHTML = '';
@@ -1106,17 +1462,17 @@ const openApp = async (T, browser, opt) => { // без заставки: appUpda
   return page;
 };
 
-section('языки: тексты как в версии 8', async (T, browser, ok) => {
-  const old = git('show', V8 + ':index.html');
-  if (!old) { ok(false, 'в истории нет коммита с версией 8 (' + V8 + '): нужна полная история, git fetch --unshallow'); return; }
-  T.files.set('/v8/', old); // тот же адрес — то же хранилище
+section('аккаунты: тексты как в версии 9', async (T, browser, ok) => {
+  const old = git('show', V9 + ':index.html');
+  if (!old) { ok(false, 'в истории нет коммита с версией 9 (' + V9 + '): нужна полная история, git fetch --unshallow'); return; }
+  T.files.set('/v9/', old); // тот же адрес — то же хранилище
   const now = await openApp(T, browser), was = await now.context().newPage(); was.errs = []; was.on('pageerror', (e) => was.errs.push(String(e)));
-  await was.goto(T.origin + '/v8/?app-v=x'); await was.evaluate(WALK);
+  await was.goto(T.origin + '/v9/?app-v=x'); await was.evaluate(WALK);
   const a = await was.evaluate(() => window.__walk()), b = await now.evaluate(() => window.__walk());
-  const norm = (s) => s.replace(/ALG1\.[\w-]{20,}/g, 'КОД').replace(/Версия \d+/g, 'Версия N');
+  const norm = (s) => s.replace(/ALG1\.[\w-]{20,}/g, 'КОД').replace(/кнопка «(Ученик» → «Вставить код|Настройки» → «Перенести прогресс без интернета)»/g, 'ПУТЬ').replace('‹Вставить код', 'Вставить код').replace(' ¦ Назад ¦ Закрыть', ' ¦ Закрыть'); // в «Вставить код» появилась кнопка «Назад»
   const diff = Object.keys(a).filter((k) => norm(a[k]) !== norm(b[k] || ''));
-  ok(Object.keys(a).length > 75, `экранов и окон для сравнения: ${Object.keys(a).length}`);
-  ok(!diff.length, 'русский интерфейс и задания English (UK): каждая буква как в версии 8' + (diff.length ? ' — ' + diff.length + ': ' + diff.slice(0, 3).map((k) => `${k}\n      было  ${norm(a[k]).slice(0, 700)}\n      стало ${norm(b[k] || '').slice(0, 700)}`).join('\n') : ''));
+  ok(Object.keys(a).length > 60, `экранов и окон для сравнения: ${Object.keys(a).length}`);
+  ok(!diff.length, 'русский интерфейс и задания English (UK): задания, программа, микс, итоги и отчёт — каждая буква как в версии 9' + (diff.length ? ' — ' + diff.length + ': ' + diff.slice(0, 3).map((k) => `${k}\n      было  ${norm(a[k]).slice(0, 700)}\n      стало ${norm(b[k] || '').slice(0, 700)}`).join('\n') : ''));
   ok(!now.errs.length && !was.errs.length, 'без ошибок JS ' + now.errs.join('; ') + was.errs.join('; '));
   await now.context().close();
 });
@@ -1130,13 +1486,14 @@ section('языки: 49 пар языков', async (T, browser, ok) => {
       LANG.ui = ui; LANG.task = task; drawLang();
       const o = window.__walk(ui === 'ru' || ui === 'de'), out = [];
       for (const k in o) {
-        if (k === 'отчёт') continue;
+        if (/^отчёт/.test(k)) continue;
         const t = o[k].replace(/Русский/g, '');
         if (/\[[\w. ]+\]|\{\w+\}|undefined|NaN/.test(t)) out.push(k + ': дыра ' + t.match(/.{0,30}(\[[\w. ]+\]|\{\w+\}|undefined|NaN).{0,20}/)[0]);
         if (ui !== 'ru' && task !== 'ru' && /[а-яё]/i.test(t)) out.push(k + ': кириллица «' + t.match(/.{0,20}[а-яё]+.{0,20}/i)[0] + '»');
         if (ui !== 'zh' && task !== 'zh' && /[\u3400-\u9fff]/.test(t.replace(/中文/g, ''))) out.push(k + ': иероглифы');
         if (L10N.rules[task].mul !== '×' && /[×÷]/.test(t)) out.push(k + ': чужой знак «' + t.match(/.{0,20}[×÷].{0,20}/)[0] + '»');
       }
+      if (!o['отчёт: аккаунт'].startsWith('Algebra Basics — Anna\nАккаунт: Домашка.\nСегодня, ')) out.push('отчёт с аккаунтом: ' + o['отчёт: аккаунт'].slice(0, 80));
       return { n: Object.keys(o).length, out, report: o['отчёт'], html: document.documentElement.lang, q: document.documentElement.lang };
     }, [ui, task]);
     screens += r.n;
@@ -1152,7 +1509,7 @@ section('языки: 49 пар языков', async (T, browser, ok) => {
   await page.context().close();
 });
 
-section('языки: первый запуск', async (T, browser, ok) => {
+section('аккаунты: первый запуск', async (T, browser, ok) => {
   const cases = [['ru-RU', 'ru'], ['en-AU', 'en-GB'], ['en-US', 'en-US'], ['de-DE', 'de'], ['fr-FR', 'fr'], ['es-ES', 'es'], ['zh-CN', 'zh'], ['id-ID', 'en-GB']];
   await Promise.all(cases.map(async ([locale, id]) => {
     const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 393, height: 852 }, locale, setup: false, reducedMotion: 'reduce' });
@@ -1162,24 +1519,29 @@ section('языки: первый запуск', async (T, browser, ok) => {
     ok(sp[0] === sp[2] && sp[1] === sp[3] && sp[4] === id && sp[5] === id && sp[6], `${locale}: заставка и первый запуск — ${id}`);
     ok(await page.evaluate(() => window.appBusy()), `${locale}: на первом запуске обновление ждёт`);
     await noSplash(page);
-    ok(await page.isVisible('#sheet.full') && await page.textContent('#sheet h1') === await page.evaluate(() => U('pickLang')), `${locale}: сначала выбор языков`);
-    await page.keyboard.press('Escape');
-    ok(await page.isVisible('#sheet.full'), `${locale}: выбор языков Escape не закрывает`);
+    const h1 = () => page.textContent('#app h1');
+    ok(await step(page) === 'lang' && await h1() === await page.evaluate(() => U('pickLang')) && await page.isHidden('#tSet') && await page.isHidden('#tabbar'), `${locale}: сначала выбор языков`);
+    await page.keyboard.press('Escape'); ok(await step(page) === 'lang', `${locale}: выбор языков Escape не закрывает`);
     await layoutOk(ok, page, `${locale}: выбор языков`, 393);
     await page.screenshot({ path: path.join(WORK, `first-${id}-1.png`) });
     if (locale === 'de-DE') { // закрыли, не дойдя до конца, — в следующий раз выбор языков снова
       await page.reload(); await noSplash(page);
-      ok(await page.isVisible('[data-act="langnext"]'), 'закрыли до «Продолжить» — выбор языков снова');
+      ok(await step(page) === 'lang', 'закрыли до «Дальше» — выбор языков снова');
       await page.click('.lang[data-which="ui"][data-lang="fr"]');
-      ok(await page.textContent('#sheet h1') === await page.evaluate(() => L10N.dict.fr.pickLang) && await page.evaluate(() => LANG.task === 'de'), 'язык интерфейса сменился сразу, язык заданий прежний');
+      ok(await h1() === await page.evaluate(() => L10N.dict.fr.pickLang) && await page.evaluate(() => LANG.task === 'de'), 'язык интерфейса сменился сразу, язык заданий прежний');
     }
     await page.click('[data-act="langnext"]');
-    ok(await page.isVisible('.steps') && await page.textContent('#sheet h1') === await page.evaluate(() => U('instTitle')), `${locale}: потом установка`);
+    ok(await step(page) === 'install' && await page.isVisible('.steps') && await h1() === await page.evaluate(() => U('instTitle')), `${locale}: потом установка`);
     await layoutOk(ok, page, `${locale}: установка`, 393);
     await page.screenshot({ path: path.join(WORK, `first-${id}-2.png`) });
-    await page.click('[data-act="close"]');
-    ok(await page.isVisible('#inName') && !await page.isVisible('#sheet'), `${locale}: потом имя`);
+    if (locale === 'fr-FR') { await page.reload(); await noSplash(page); ok(await step(page) === 'install', 'закрыли на установке — продолжили с неё, языки второй раз не спрашивает'); }
+    if (locale === 'es-ES') { // поставили прямо здесь
+      await page.evaluate(() => { INST.done = true; canInstall(); }); ok(await page.isVisible('.inst-ok') && await page.textContent('[data-act="installnext"]') === await page.evaluate(() => U('goOn')), 'поставили — «установлено» и кнопка «Дальше»');
+    }
+    await page.click('[data-act="installnext"]');
+    ok(await step(page) === 'code' && await page.textContent('.entry h3') === await page.evaluate(() => U('enCodeTitle')), `${locale}: потом личный код`);
     await page.screenshot({ path: path.join(WORK, `first-${id}-3.png`) });
+    await page.click('[data-act="nocode"]'); ok(await step(page) === 'name', `${locale}: кода нет — сразу имя`);
     await page.fill('#inName', 'Anna'); await page.click('[data-act="start"]');
     const keys = await page.evaluate(() => ['setup', 'langUi', 'langTask'].map((k) => JSON.parse(localStorage.getItem('alg:' + k))));
     ok(eq(keys, ['done', locale === 'de-DE' ? 'fr' : id, id]), `${locale}: выбор запомнен (${keys})`);
@@ -1218,12 +1580,15 @@ section('языки: смена языка посреди задания', async
   ok(await page.evaluate(() => { const m = document.querySelector('.mist .q span'); return m && m.textContent === taskQ(UI.mixRes.wrong[0].q, UI.mixRes.wrong[0].x) && /^(Simplify|Expand|Factorise)/.test(UI.mixRes.wrong[0].q); }), 'ошибки микса показаны на языке заданий, в памяти — как в версии 8');
   await page.reload(); await noSplash(page);
   ok(await page.evaluate(() => LANG.ui === 'en-US' && LANG.task === 'zh' && document.querySelector('.tab span').textContent === 'Topics'), 'после перезапуска языки те же');
-  await page.click('#tMe'); await page.click('[data-act="add"]'); await page.fill('#inNew', 'Ben'); await page.click('[data-act="addok"]');
+  await openSet(page, 'add'); await page.fill('#inNew', 'Ben'); await page.click('[data-act="addok"]');
   ok(await page.evaluate(() => me().name === 'Ben' && LANG.ui === 'en-US' && LANG.task === 'zh'), 'выбор языков — на всё устройство, а не на ученика');
   // стартовый экран: имя, которое уже набрали, не пропадает
-  const two = await enterApp(T, browser); await two.evaluate(() => { DB.cur = null; show(); });
-  await two.fill('#inName', 'Carl'); await two.click('#tSet'); await two.click('.lang[data-which="ui"][data-lang="fr"]');
-  ok(await two.inputValue('#inName') === 'Carl', 'на стартовом экране набранное имя остаётся');
+  const two = await enterApp(T, browser); await two.evaluate(() => { DB.cur = null; ENTRY = null; show(); });
+  await two.fill('#inLogin', 'abc'); await two.click('[data-act="login"]'); await two.click('#tSet'); ok(await two.locator('[data-act="setpage"]').count() === 0 && await two.isVisible('#sheet .seg'), 'во время входа в «Настройках» — языки, тема и установка, без «Дополнительно»');
+  await two.click('.lang[data-which="ui"][data-lang="fr"]');
+  ok(await two.inputValue('#inLogin') === 'abc' && await two.textContent('.entry .fb.no') === await two.evaluate(() => U('clBad')), 'язык сменили на экране с ошибкой: набранное на месте, ошибка — на новом языке');
+  await two.click('#sheet [data-act="close"]'); await two.click('[data-act="nocode"]'); await two.fill('#inName', 'Carl'); await two.click('#tSet'); await two.click('.lang[data-which="ui"][data-lang="es"]');
+  ok(await two.inputValue('#inName') === 'Carl', 'набранное имя остаётся');
   ok(!page.errs.length && !two.errs.length, 'без ошибок JS ' + page.errs.concat(two.errs).join('; '));
   await page.context().close(); await two.context().close();
 });
@@ -1273,11 +1638,11 @@ section('языки: установка', async (T, browser, ok) => {
   ];
   for (const [what, env, steps, pre] of table) { const r = await page.evaluate((e) => deviceOf(e), env); ok(r.steps === steps && r.pre === pre, `${what}: ${r.steps} ${r.pre}`); }
   // приглашение браузера: кнопка «Установить», после согласия — «установлено»
-  await page.evaluate(() => { openSheet('install'); const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => { window.__asked = 1; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
+  await page.evaluate(() => { setPage('install'); const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => { window.__asked = 1; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
   ok(await page.isVisible('[data-act="doinstall"]'), 'браузер умеет ставить сам — кнопка «Установить»');
   await page.click('[data-act="doinstall"]'); await page.waitForSelector('.inst-ok');
   ok(await page.evaluate(() => window.__asked === 1), 'приглашение показано, после согласия — «Приложение установлено»');
-  await page.click('[data-act="settings"]');
+  await page.click('[data-act="setback"]');
   ok(await page.isVisible('.langs') && await page.isVisible('.inst-ok') && !await page.isVisible('[data-act="install"]'), 'в настройках вместо кнопки установки — «установлено»');
   ok(!page.errs.length, 'без ошибок JS ' + page.errs.join('; '));
   await page.context().close();
@@ -1315,7 +1680,13 @@ for (const [w, h] of QUICK ? [[320, 568]] : [[320, 568], [360, 640], [393, 852],
       await shot('task', "UI.view = 'topic'; UI.topic = 11; seedRnd(5); UI.task = genTask(11, null, null); UI.answered = { i: UI.task.opts.findIndex((x) => !x.ok), ok: false, st: 0, prevSt: 2 }; show()");
       await shot('mix', "UI.view = null; UI.tab = 'mix'; show(); scrollTo(0, 0)");
       await shot('me', "UI.view = null; openSheet('me')");
-      await shot('set', "openSheet('settings')");
+      if (await page.evaluate(() => { const i = document.getElementById('inCloud'); i.value = 'WXMW-2345'; const x = i.scrollWidth > i.clientWidth; i.value = ''; return x; })) bad.push(id + ' личный код не виден целиком');
+      await shot('me-acc', "me().cloud = { code: 'ABCD2345', acc: 1, home: 1, dev: 'a'.repeat(20), own: emptySlice(), base: null, paste: null, at: 5, err: '', dirty: false }; accLists.ABCD2345 = { 1: null, 2: { n: 21, ok: 13, day: 350 }, 3: null }; openSheet('me')");
+      if (w === 393) { const r = await page.evaluate(() => { addProfile('Ben'); DB.cur = Object.keys(DB.profiles)[0]; refreshSheet(); const e = document.getElementById('sheet'); const x = [e.scrollHeight, e.clientHeight, document.querySelectorAll('#others .btn').length]; delete DB.profiles[Object.keys(DB.profiles)[1]]; return x; }); if (!(r[0] <= r[1] && r[2] === 1)) bad.push(id + ' «Ученик» с прокруткой ' + r); }
+      await page.evaluate('delete me().cloud');
+      await shot('set', "setPage('')"); await shot('set-low', "document.getElementById('sheet').scrollTop = 1e5"); await shot('set-move', "setPage('move')");
+      await page.evaluate('closeSheet()');
+      for (const st of ['code', 'acc', 'name']) await shot('entry-' + st, `window.__cur = DB.cur; DB.cur = null; ENTRY = { step: '${st}', text: 'ABCD-2345', code: '${st}' === 'code' ? null : 'ABCD2345', list: { 1: { n: 21, ok: 13, day: 350 }, 2: { n: 5, ok: 5, day: 351 }, 3: null }, accs: [1, 2], name: '' }; entryErr = '${st}' === 'code' ? 'enNet' : ''; show(); scrollTo(0, 0); DB.cur = window.__cur; ENTRY = null; entryErr = ''`);
       await page.evaluate('closeSheet()');
     }
     ok(!bad.length, `7 языков, все экраны: всё помещается` + (bad.length ? ` — ${bad.length}: ` + bad.slice(0, 12).join('\n      ') : ''));
@@ -1419,7 +1790,7 @@ section('обновление: стёртая копия', async (T, browser, ok
   // setup: false — ничего не подставлять: первый запуск, старые сохранения и обновления с прежних версий
   browser.newContext = async ({ setup, ...o } = {}) => {
     const c = await newContext(o);
-    await c.route(SYNC_URL, (r) => r.abort());
+    await c.route(SYNC_ANY, (r) => r.abort());
     if (setup !== false) await c.addInitScript(() => { try { if (!localStorage.getItem('alg:setup')) for (const [k, v] of [['setup', 'done'], ['langUi', 'ru'], ['langTask', 'en-GB']]) localStorage.setItem('alg:' + k, JSON.stringify(v)); } catch (e) { /* нет хранилища */ } });
     return c;
   };

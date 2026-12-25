@@ -1,12 +1,14 @@
 // ===================== Языки на этом устройстве =====================
 // Язык интерфейса и язык заданий выбираются отдельно, выбор общий для устройства (не для профиля):
 //   alg:langUi, alg:langTask — выбранные языки; alg:setup — 'new' → 'done' (экраны первого запуска пройдены).
+// Тренажёр без языков (APP.langs = false в 29-app.js): всё по-русски, задания — English (UK), ключей не заводим, выбора нет.
 // U(ключ) — фраза на языке интерфейса, T(ключ) — на языке заданий, RU(ключ) — всегда по-русски (отчёт для репетитора).
 //
 // Задание внутри приложения всегда записано одинаково, как в версии 8: «Expand and simplify». В таком виде оно лежит в хранилище
 // и в appScreen, его же проверяет tests/gen.js. На язык заданий переводится только показ формулировки: taskQ.
 // Условия и варианты одинаковы на всех языках: в них нет ни × и ÷, ни дробей, ни чисел с разрядами (за этим следит tests/lang.js).
 const LANG = (() => {
+  if (!APP.langs) return { device: 'ru', first: false, ui: 'ru', task: 'en-GB', choose() {}, save() {}, done() {} };
   const L = window.L10N, nav = typeof navigator === 'undefined' ? {} : navigator;
   const dev = L.detect(nav.languages && nav.languages.length ? nav.languages : [nav.language || '']);
   let setup = store.get('setup', null);

@@ -1,5 +1,5 @@
 // ===================== Фразы Algebra Basics =====================
-// Только то, чего нет в других тренажёрах: уровни, разделы микса, темы, формулировки заданий, подпись заставки, своя фраза про запасной код.
+// Только то, чего нет в других тренажёрах: уровни, разделы микса, темы, формулировки заданий, подпись заставки.
 //   lv1–3, ls1–3 — уровень и пояснение; kc, ke, kf — разделы микса; t1–11, d1–11 — тема и пояснение (номер — id темы из 10-gen.js).
 //   d… — с маленькой буквы, если так принято в языке: при английских заданиях перед пояснением стоит команда (topicSub, 34-lang.js);
 //   {mul} в d6 — знак умножения языка заданий.
@@ -28,8 +28,7 @@
     t11: 'Вынести всё общее', d11: 'число и x',
     qSimplify: 'Приведите подобные слагаемые', qExpand: 'Раскройте скобки', qExpSimp: 'Раскройте скобки и приведите подобные слагаемые', qTwo: 'Раскройте скобки и приведите подобные слагаемые',
     qFactor: 'Вынесите общий множитель за скобки', qFully: 'Вынесите за скобки все общие множители',
-    sample: '{q}:', splash: 'Подобные\u00a0· Скобки\u00a0· Множители',
-    codeNoteCloud: 'Прогресс и так сохраняется в облаке. Код пригодится, если облако недоступно или репетитор попросит отчёт.'
+    sample: '{q}:', splash: 'Подобные\u00a0· Скобки\u00a0· Множители'
   });
 
   var gb = {
@@ -52,8 +51,7 @@
     t11: 'Taking out all common factors', d11: 'a number and x',
     qSimplify: 'Simplify', qExpand: 'Expand', qExpSimp: 'Expand and simplify', qTwo: 'Expand and simplify',
     qFactor: 'Factorise', qFully: 'Factorise completely',
-    sample: '{q}:', splash: 'Simplify · Expand · Factorise',
-    codeNoteCloud: 'Your progress is already saved in the cloud. The code is useful if the cloud isn’t available or your tutor asks for a report.'
+    sample: '{q}:', splash: 'Simplify · Expand · Factorise'
   };
   L.add('en-GB', gb);
   L.add('en-US', gb);
@@ -94,8 +92,7 @@
     t11: 'So weit wie möglich ausklammern', d11: 'eine Zahl und x',
     qSimplify: 'Fasse zusammen', qExpand: 'Multipliziere aus', qExpSimp: 'Löse die Klammer auf und fasse zusammen', qTwo: 'Multipliziere aus und fasse zusammen',
     qFactor: 'Klammere den gemeinsamen Faktor aus', qFully: 'Klammere so weit wie möglich aus',
-    sample: '{q}:', splash: 'Zusammenfassen\u00a0· Ausmultiplizieren\u00a0· Ausklammern',
-    codeNoteCloud: 'Dein Fortschritt wird schon in der Cloud gespeichert. Den Code brauchst du nur, wenn die Cloud nicht erreichbar ist oder deine Lehrkraft einen Bericht möchte.'
+    sample: '{q}:', splash: 'Zusammenfassen\u00a0· Ausmultiplizieren\u00a0· Ausklammern'
   });
 
   L.add('fr', {
@@ -118,8 +115,7 @@
     t11: 'Factoriser au maximum', d11: 'un nombre et x',
     qSimplify: 'Réduis', qExpand: 'Développe', qExpSimp: 'Développe et réduis', qTwo: 'Développe et réduis',
     qFactor: 'Factorise', qFully: 'Factorise au maximum',
-    sample: '{q} :', splash: 'Réduire\u00a0· Développer\u00a0· Factoriser',
-    codeNoteCloud: 'Ta progression est déjà enregistrée dans le cloud. Le code sert si le cloud n’est pas disponible ou si ton prof te demande un bilan.'
+    sample: '{q} :', splash: 'Réduire\u00a0· Développer\u00a0· Factoriser'
   });
 
   L.add('es', {
@@ -142,8 +138,7 @@
     t11: 'Sacar todos los factores comunes', d11: 'un número y x',
     qSimplify: 'Reduce los términos semejantes', qExpand: 'Quita los paréntesis', qExpSimp: 'Quita los paréntesis y reduce', qTwo: 'Multiplica y reduce',
     qFactor: 'Saca factor común', qFully: 'Saca todos los factores comunes',
-    sample: '{q}:', splash: 'Reducir\u00a0· Quitar\u00a0paréntesis\u00a0· Sacar\u00a0factor\u00a0común',
-    codeNoteCloud: 'Tu progreso ya se guarda en la nube. El código sirve si la nube no está disponible o si tu profe te pide un informe.'
+    sample: '{q}:', splash: 'Reducir\u00a0· Quitar\u00a0paréntesis\u00a0· Sacar\u00a0factor\u00a0común'
   });
 
   L.add('zh', {
@@ -166,7 +161,6 @@
     t11: '提出全部公因式', d11: '公因式含有数和 x',
     qSimplify: '合并同类项', qExpand: '去括号', qExpSimp: '去括号，并合并同类项', qTwo: '计算，并合并同类项',
     qFactor: '提出公因式', qFully: '提出全部公因式',
-    sample: '{q}：', splash: '合并同类项 · 去括号 · 提公因式',
-    codeNoteCloud: '进度已经保存在云端。云端无法使用，或者老师需要报告时，可以用这个代码。'
+    sample: '{q}：', splash: '合并同类项 · 去括号 · 提公因式'
   });
 })(window.L10N);
